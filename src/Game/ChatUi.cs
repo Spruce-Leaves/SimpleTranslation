@@ -22,7 +22,11 @@ namespace SimpleTranslation
         private static RectTransform _sendButtonRect;
 
         /// <summary>Right inset that keeps the text clear of both buttons.</summary>
-        internal const int DesiredRightPadding = 145;
+        internal const int DesiredRightPadding = 100;
+
+        private static int _padLeft;
+        private static int _padTop;
+        private static int _padBottom;
 
         /// <summary>Distance from the input row's top edge to each button centre.</summary>
         private const float ButtonTopOffset = -24f;
@@ -155,24 +159,37 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Restores the widened right padding if a style refresh reset it,
-        /// so the input text never runs under the two buttons.
+        /// Drives TMP_InputField.ChildLayout insets directly. Reading/writing
+        /// InputWidget.Padding raced with style refreshes (the XML
+        /// padding-right kept resetting it) and relaid the text every frame.
         /// </summary>
         public static void EnsureInputPadding(InputWidget input)
         {
-            if (input == null)
+            if (input == null || input.Input == null)
             {
                 return;
             }
 
-            var padding = input.Padding;
-            if (padding == null || padding.right == DesiredRightPadding)
+            var child = input.Input.ChildLayout;
+            if (child == null)
             {
                 return;
             }
 
-            input.Padding = new RectOffset(
-                padding.left, DesiredRightPadding, padding.top, padding.bottom);
+            var rect = child.GetComponent<RectTransform>();
+            if (rect == null)
+            {
+                return;
+            }
+
+            var min = new Vector2(_padLeft, _padBottom);
+            var max = new Vector2(-DesiredRightPadding, -_padTop);
+            if (Vector2.Distance(rect.offsetMin, min) > 0.1f ||
+                Vector2.Distance(rect.offsetMax, max) > 0.1f)
+            {
+                rect.offsetMin = min;
+                rect.offsetMax = max;
+            }
         }
 
         /// <summary>
@@ -307,7 +324,11 @@ namespace SimpleTranslation
             if (inputWidget != null && inputWidget.Padding != null)
             {
                 var p = inputWidget.Padding;
-                inputWidget.Padding = new RectOffset(p.left, DesiredRightPadding, p.top, p.bottom);
+                _padLeft = p.left;
+                _padTop = p.top;
+                _padBottom = p.bottom;
+                inputWidget.Padding = new RectOffset(
+                    _padLeft, DesiredRightPadding, _padTop, _padBottom);
             }
 
             // Make room: move the send button left, language button goes at the
@@ -319,7 +340,9 @@ namespace SimpleTranslation
             {
                 var sendWidget = sendButtons[0];
                 var sendRect = sendWidget.Rect;
-                var sendX = Mathf.Min(sendRect.anchoredPosition.x, -95f);
+                // Keep the native x (the send button stays the right-most
+                // control); only pin it to the top edge.
+                var sendX = sendRect.anchoredPosition.x;
 
                 // Drop the anchor/position entries so a style refresh cannot
                 // yank the button back to MiddleRight and force a relayout.

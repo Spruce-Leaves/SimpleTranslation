@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 用途：新会话接手本插件时的完整上下文。基于本仓库实际代码、实机日志和反编译结果整理。
-> 最后更新：2025-12-09，版本 `0.0.3`，构建 `59e80902`（113,152 字节）。
+> 最后更新：2025-12-09，版本 `0.0.4`，构建 `0d32de63`（113,152 字节）。
 
 ---
 
@@ -23,7 +23,7 @@ SimplePlanes 2（BepInEx 5 / Harmony）聊天栏实时翻译插件，支持覆�
   `SimpleTranslation.csproj` 的 `<Version>`。
 - 每次版本更新都必须 `git commit` 一次，提交信息用一句话简述本次更改；
   提交前先 `./build.sh` 并确认 `build/SimpleTranslation.dll` 已更新。
-- 当前版本：**0.0.3**（对应构建 `59e80902`）。
+- 当前版本：**0.0.4**（对应构建 `0d32de63`）。
 
 ---
 
@@ -285,6 +285,11 @@ SimpleTranslation/
     `padding*` 一起删掉；发送按钮也 `DetachRectStyle`，避免样式把 anchor 拉回 MiddleRight
     引发每帧 relayout。`SetHeightStyle`/`EnsureInputPadding` 都只在值真的不同时才写。
     删除样式属性时还要 `Styled.Remove(widget)`，否则缓存会以为尺寸已经写过而不再写回。
+32. **发送按钮位置**：发送按钮保持原生 x（最右侧），EN 按钮在它左边 `-48`；文本右侧内边距
+    取 100（EN 左边缘距右 88）。不要再把发送按钮往左挪。
+33. **多行调高时文本宽度频闪**：`RebuildInputTextLayout` 的触发条件原用
+    `Mathf.Approximately`（亚像素级），拖动时 rect 有微小抖动就会每帧重建，文本在全宽和
+    避开按钮之间闪。现在容差 0.5px，且初值用 `-inf` 保证首帧必重建。
 
 ---
 
@@ -342,10 +347,11 @@ SimpleTranslation/
 | `c54bf547` | 系统消息不缩进、隐藏灰条配置、输入文本垂直对齐/宽高变化重建 |
 | `0.0.1` / `faa6ab61` | 语言面板完整汉化、按钮固定顶部、文本避开按钮、输入框圆角固定、版本号规则 |
 | `0.0.2` / `4c9362ae` | 删除 `chat-input` 样式里的 padding/anchor，消除每帧布局重建导致的输入/反向翻译卡顿 |
-| `0.0.3` / `59e80902` | `DetachRectStyle` 连同尺寸缓存一起清理，避免删掉样式后不再写回正确尺寸（最新） |
+| `0.0.3` / `59e80902` | `DetachRectStyle` 连同尺寸缓存一起清理，避免删掉样式后不再写回正确尺寸 |
+| `0.0.4` / `0d32de63` | 发送按钮回到最右、文本内边距改为直写 ChildLayout、0.5px 容差消除多行调高时文本频闪（最新） |
 
-最新：版本 `0.0.3`，`build/SimpleTranslation.dll`，113,152 字节，
-SHA256 `59e80902e551237ec1b4d2070902e694e554b0b4ddd23b512dab5d46000c03e2`。
+最新：版本 `0.0.4`，`build/SimpleTranslation.dll`，113,152 字节，
+SHA256 `0d32de63df204d9ad61344ab76bde6f4dcd92364ee6737f7a6f8d490b7ff409f`。
 
 ---
 

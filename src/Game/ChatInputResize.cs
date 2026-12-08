@@ -215,11 +215,11 @@ namespace SimpleTranslation
         private float _startInputHeight;
         private Vector2 _startPointer;
         private int _lastLines = 1;
-        private float _lastLabelHeight = float.NaN;
+        private float _lastLabelHeight = float.NegativeInfinity;
         private bool _dragging;
         private int _loggedLines = -1;
         private Image _gripImage;
-        private float _lastLabelWidth = float.NaN;
+        private float _lastLabelWidth = float.NegativeInfinity;
 
         public void Initialize(
             RectTransform messagePanel,
@@ -483,8 +483,11 @@ namespace SimpleTranslation
                     }
 
                     var inputWidth = _inputPanel != null ? _inputPanel.rect.width : 0f;
-                    var heightChanged = !Mathf.Approximately(_lastLabelHeight, inputHeight);
-                    var widthChanged = !Mathf.Approximately(_lastLabelWidth, inputWidth);
+                    // 0.5px tolerance: sub-pixel rect drift during a drag used
+                    // to rebuild the layout every frame (visible flicker
+                    // between full-width and button-clearing text).
+                    var heightChanged = Mathf.Abs(_lastLabelHeight - inputHeight) > 0.5f;
+                    var widthChanged = Mathf.Abs(_lastLabelWidth - inputWidth) > 0.5f;
                     if (heightChanged || widthChanged)
                     {
                         _lastLabelHeight = inputHeight;
