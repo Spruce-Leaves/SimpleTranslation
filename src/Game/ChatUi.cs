@@ -1,0 +1,374 @@
+﻿using System;
+using Assets.Scripts.Flight.UI;
+using Jundroo.Juicy.Widgets;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace SimpleTranslation
+{
+    /// <summary>
+    /// Chat input helpers (read/write the native chat input) plus the round
+    /// reverse-translation language button that sits right of the send button.
+    /// </summary>
+    internal static class ChatUi
+    {
+        private const string ButtonName = "SimpleTranslationLangButton";
+
+        private static MultiplayerChatScript _script;
+        private static TextMeshProUGUI _label;
+        private static Scrollbar _inputScrollbar;
+
+        public static Scrollbar GetInputScrollbar()
+        {
+            return _inputScrollbar;
+        }
+
+        public static void SetScrollbarVisible(bool visible)
+        {
+            if (_inputScrollbar != null && _inputScrollbar.gameObject != null)
+            {
+                _inputScrollbar.gameObject.SetActive(visible);
+            }
+        }
+
+        public static void Install(MultiplayerChatScript script)
+        {
+            if (script == null || script.Widget == null)
+            {
+                return;
+            }
+
+            _script = script;
+
+            try
+            {
+                CreateLanguageButton(script);
+                PrepareInputBackground();
+                PrepareInputViewport();
+                CreateInputScrollbar();
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "SimpleTranslation: language button failed: " + ex);
+            }
+        }
+
+        /// <summary>
+        /// The TMP input viewport keeps the rect it had when the input row was
+        /// resized; on a 1-line row that leaves the text sitting above the box.
+        /// Anchor it to the input rect with the widget padding as insets so it
+        /// always matches the row.
+        /// </summary>
+        private static void PrepareInputViewport()
+        {
+            var input = GetInput();
+            var field = input != null ? input.Input : null;
+            if (field == null)
+            {
+                SimpleTranslationPlugin.DebugLog("input viewport: no TMP_InputField");
+                return;
+            }
+
+            var viewport = field.textViewport;
+            if (viewport == null)
+            {
+                SimpleTranslationPlugin.DebugLog("input viewport: null");
+                return;
+            }
+
+            var padding = input.Padding;
+            var left = padding != null ? (float)padding.left : 0f;
+            var right = padding != null ? (float)padding.right : 0f;
+            var top = padding != null ? (float)padding.top : 0f;
+            var bottom = padding != null ? (float)padding.bottom : 0f;
+
+            SimpleTranslationPlugin.DebugLog(
+                "input viewport: anchor=" + viewport.anchorMin.ToString("F2") + ".."
+                + viewport.anchorMax.ToString("F2") + " pivot=" + viewport.pivot.ToString("F2")
+                + " offset=" + viewport.offsetMin.ToString("F1") + ".." + viewport.offsetMax.ToString("F1")
+                + " rect=" + viewport.rect + " padding=" + left + "," + right + "," + top + "," + bottom);
+
+            // InputWidget.Padding already writes these insets onto
+            // TMP_InputField.ChildLayout (see InputWidget.set_Padding), so the
+            // viewport must stay at offset 0 or the padding is applied twice
+            // and the text is pushed out of the row.
+        }
+
+        /// <summary>
+        /// The input row grows downward when the player drags it taller. Its
+        /// background is a plain Image (Simple), so the rounded corners scale
+        /// with the height and turn the row into a pill. Switch it to Sliced
+        /// so the 9-slice border keeps the original corner radius.
+        /// </summary>
+        private static void PrepareInputBackground()
+        {
+            var input = GetInput();
+            var background = input != null ? input.Background as Image : null;
+            if (background == null)
+            {
+                SimpleTranslationPlugin.DebugLog("input bg: not an Image widget");
+                return;
+            }
+
+            var sprite = background.sprite;
+            var border = sprite != null ? sprite.border : Vector4.zero;
+            SimpleTranslationPlugin.DebugLog(
+                "input bg: type=" + background.type + " border=" + border);
+
+            if (sprite != null && border != Vector4.zero)
+            {
+                background.type = Image.Type.Sliced;
+            }
+        }
+
+        public static string ReadInput()
+        {
+            var input = GetInput();
+            return input != null ? input.Text : null;
+        }
+
+        public static void WriteInput(string text)
+        {
+            var input = GetInput();
+            if (input != null)
+            {
+                input.Text = text ?? string.Empty;
+            }
+        }
+
+        public static void TranslateInput()
+        {
+            var text = ReadInput();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return;
+            }
+
+            SimpleTranslationPlugin.DebugLog("reverse translate input: '" + text + "'");
+            SimpleTranslationPlugin.Translations?.EnqueueReverse(text);
+        }
+
+        public static void RefreshLabel()
+        {
+            if (_label != null)
+            {
+                _label.text = ShortLanguage();
+            }
+        }
+
+        public static void CacheCanvas(Canvas canvas)
+        {
+            if (canvas != null)
+            {
+                SimpleTranslationPlugin.ChatCanvas = canvas;
+            }
+        }
+
+        public static Jundroo.Juicy.IWidgetContext GetContext()
+        {
+            var root = _script != null ? _script.Widget : null;
+            return root != null ? root.Context : null;
+        }
+
+        private static InputWidget GetInput()
+        {
+            var root = _script != null ? _script.Widget : null;
+            return root != null ? root.FindWidget("chat-input") as InputWidget : null;
+        }
+
+        private static string ShortLanguage()
+        {
+            var lang = SimpleTranslationPlugin.Settings?.ReverseTargetLanguage?.Value;
+            if (string.IsNullOrWhiteSpace(lang))
+            {
+                return "EN";
+            }
+
+            lang = lang.Trim();
+            var dash = lang.IndexOf('-');
+            var shortCode = dash > 0 ? lang.Substring(0, dash) : lang;
+            return shortCode.ToUpperInvariant();
+        }
+
+        private static void CreateLanguageButton(MultiplayerChatScript script)
+        {
+            var inputForPanel = GetInput();
+            if (inputForPanel == null)
+            {
+                SimpleTranslationPlugin.DebugLog("lang btn: chat-input not found");
+                return;
+            }
+
+            var inputPanel = inputForPanel.Parent;
+            if (inputPanel == null || inputPanel.Rect == null)
+            {
+                SimpleTranslationPlugin.DebugLog("lang btn: chat-input parent not found");
+                return;
+            }
+
+            if (inputPanel.Rect.Find(ButtonName) != null)
+            {
+                return;
+            }
+
+            var inputWidget = GetInput();
+            if (inputWidget != null && inputWidget.Padding != null)
+            {
+                var p = inputWidget.Padding;
+                inputWidget.Padding = new RectOffset(p.left, 100, p.top, p.bottom);
+            }
+
+            // Make room: move the send button left, language button goes at the
+            // far right of the input row.
+            var sendButtons = inputPanel.FindWidgetsByClass("btn-flight");
+            if (sendButtons != null && sendButtons.Count > 0 && sendButtons[0] != null &&
+                sendButtons[0].Rect != null)
+            {
+                var sendRect = sendButtons[0].Rect;
+                sendRect.anchoredPosition = new Vector2(
+                    Mathf.Min(sendRect.anchoredPosition.x, -95f),
+                    sendRect.anchoredPosition.y);
+            }
+
+            var go = new GameObject(ButtonName);
+            var rect = go.AddComponent<RectTransform>();
+            rect.SetParent(inputPanel.Rect, false);
+            rect.anchorMin = new Vector2(1f, 0.5f);
+            rect.anchorMax = new Vector2(1f, 0.5f);
+            rect.pivot = new Vector2(1f, 0.5f);
+            rect.sizeDelta = new Vector2(40f, 40f);
+            rect.anchoredPosition = new Vector2(-48f, 0f);
+
+            CacheCanvas(rect.GetComponentInParent<Canvas>());
+
+            var image = go.AddComponent<Image>();
+            image.sprite = CreateCircleSprite();
+            image.color = new Color(1f, 1f, 1f, 0.22f);
+            image.raycastTarget = true;
+
+            var button = go.AddComponent<Button>();
+            button.targetGraphic = image;
+            button.onClick.AddListener(() => LanguageMenu.Open(GetContext(), ButtonScreenPosition(rect)));
+
+            var textGo = new GameObject("Label");
+            var textRect = textGo.AddComponent<RectTransform>();
+            textRect.SetParent(rect, false);
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+
+            _label = textGo.AddComponent<TextMeshProUGUI>();
+            _label.font = TMP_Settings.defaultFontAsset;
+            _label.fontSize = 16f;
+            _label.alignment = TextAlignmentOptions.Center;
+            _label.color = Color.white;
+            _label.raycastTarget = false;
+            _label.text = ShortLanguage();
+
+            SimpleTranslationPlugin.Log?.LogInfo(
+                "SimpleTranslation: language button installed (panel width="
+                + Mathf.RoundToInt(inputPanel.Rect.rect.width) + ")");
+        }
+
+        /// <summary>
+        /// TMP_InputField only scrolls when it has a vertical scrollbar. Build a
+        /// slim UGUI scrollbar on the input row's right edge (styled like the
+        /// chat scrollbar: translucent track + brighter handle).
+        /// </summary>
+        private static void CreateInputScrollbar()
+        {
+            var input = GetInput();
+            if (input == null || input.Input == null || input.Rect == null)
+            {
+                return;
+            }
+
+            var parent = input.Rect;
+            if (parent.Find("SimpleTranslationInputScrollbar") != null)
+            {
+                return;
+            }
+
+            var scrollbarGo = new GameObject("SimpleTranslationInputScrollbar");
+            var scrollbarRect = scrollbarGo.AddComponent<RectTransform>();
+            scrollbarRect.SetParent(parent, false);
+            scrollbarRect.anchorMin = new Vector2(1f, 0f);
+            scrollbarRect.anchorMax = new Vector2(1f, 1f);
+            scrollbarRect.pivot = new Vector2(1f, 0.5f);
+            scrollbarRect.sizeDelta = new Vector2(8f, 0f);
+            scrollbarRect.anchoredPosition = new Vector2(-2f, 0f);
+
+            var track = scrollbarGo.AddComponent<Image>();
+            track.color = new Color(0f, 0f, 0f, 0.25f);
+            track.raycastTarget = true;
+
+            var handleGo = new GameObject("Handle");
+            var handleRect = handleGo.AddComponent<RectTransform>();
+            handleRect.SetParent(scrollbarRect, false);
+            handleRect.anchorMin = Vector2.zero;
+            handleRect.anchorMax = Vector2.one;
+            handleRect.offsetMin = Vector2.zero;
+            handleRect.offsetMax = Vector2.zero;
+
+            var handleImage = handleGo.AddComponent<Image>();
+            handleImage.color = new Color(1f, 1f, 1f, 0.45f);
+            handleImage.raycastTarget = true;
+
+            var scrollbar = scrollbarGo.AddComponent<Scrollbar>();
+            scrollbar.handleRect = handleRect;
+            scrollbar.targetGraphic = handleImage;
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+
+            _inputScrollbar = scrollbar;
+            scrollbar.gameObject.SetActive(false);
+            input.Input.verticalScrollbar = scrollbar;
+            input.Input.scrollSensitivity = 20f;
+
+            SimpleTranslationPlugin.DebugLog("input scrollbar installed");
+        }
+
+        private static Vector2 ButtonScreenPosition(RectTransform rect)
+        {
+            if (rect == null)
+            {
+                return new Vector2(Screen.width - 120f, Screen.height - 120f);
+            }
+
+            var world = rect.position;
+            var screen = RectTransformUtility.WorldToScreenPoint(null, world);
+            return new Vector2(screen.x, Screen.height - screen.y); // IMGUI is top-left origin
+        }
+
+        private static Sprite CreateCircleSprite()
+        {
+            const int size = 64;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+
+            var pixels = new Color32[size * size];
+            var radius = size / 2f;
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    var dx = x - radius + 0.5f;
+                    var dy = y - radius + 0.5f;
+                    var inside = dx * dx + dy * dy <= radius * radius;
+                    pixels[y * size + x] = inside
+                        ? new Color32(255, 255, 255, 255)
+                        : new Color32(255, 255, 255, 0);
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+    }
+}

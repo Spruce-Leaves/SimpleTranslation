@@ -1,0 +1,191 @@
+﻿using System;
+using BepInEx;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+
+namespace SimpleTranslation
+{
+    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    [BepInProcess("SimplePlanes 2.exe")]
+    [BepInDependency("rygar.sp2.gravymenu", BepInDependency.DependencyFlags.SoftDependency)]
+    public sealed class SimpleTranslationPlugin : BaseUnityPlugin
+    {
+        public const string PluginGuid = "com.sp2.simpletranslation";
+        public const string PluginName = "SimpleTranslation";
+        public const string PluginVersion = "0.1.0";
+
+        /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
+        public const string GravyMenuTab = "简单翻译";
+
+        internal static SimpleTranslationPlugin Instance { get; private set; }
+        internal static ManualLogSource Log { get; private set; }
+        internal static PluginConfig Settings { get; private set; }
+        internal static TranslationService Translations { get; private set; }
+        internal static SettingsWindow Window { get; private set; }
+        internal static Canvas ChatCanvas { get; set; }
+
+        internal static void DebugLog(string message)
+        {
+            try
+            {
+                if (Settings != null && Settings.LogRequests.Value)
+                {
+                    Log?.LogInfo("[Debug] " + message);
+                }
+            }
+            catch
+            {
+                // ignored
+            }
+        }
+
+        private static readonly Harmony HarmonyInstance = new Harmony(PluginGuid);
+
+        private float _nextMaintenance;
+        private bool _fontChecked;
+
+        private void Awake()
+        {
+            Instance = this;
+            Log = Logger;
+            Settings = new PluginConfig(Config);
+            Translations = new TranslationService(Settings, Log);
+            Window = new SettingsWindow(Settings, Translations);
+
+            Log.LogInfo(PluginName + " " + PluginVersion + " loaded.");
+            Log.LogInfo("SimpleTranslation: provider=" + Settings.ResolveProviderId()
+                + " mode=" + Settings.ResolveMode()
+                + " target=" + TargetLanguage.Resolve(Settings)
+                + " hotkey=" + Settings.Hotkey.Value);
+
+            if (Settings.ResolveProviderId() == "openai" &&
+                string.IsNullOrWhiteSpace(Settings.OpenAiApiKey.Value))
+            {
+                Log.LogWarning(
+                    "SimpleTranslation: OpenAI ApiKey is empty. Set it in the settings window (or in "
+                    + "BepInEx/config/com.sp2.simpletranslation.cfg before chat can be translated.");
+            }
+
+            try
+            {
+                HarmonyInstance.PatchAll();
+
+                var patched = 0;
+                foreach (var method in HarmonyInstance.GetPatchedMethods())
+                {
+                    patched++;
+                    Log.LogInfo("SimpleTranslation: patched "
+                        + (method.DeclaringType != null ? method.DeclaringType.FullName : "?")
+                        + "::" + method.Name);
+                }
+
+                Log.LogInfo("SimpleTranslation: Harmony hooks installed (" + patched + " methods).");
+            }
+            catch (Exception ex)
+            {
+                Log.LogError("SimpleTranslation: Harmony patch failed: " + ex);
+            }
+
+            try
+            {
+                NativeInputActions.Install(HarmonyInstance);
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("SimpleTranslation: native input install failed: " + ex);
+            }
+
+            DontDestroyOnLoad(gameObject);
+        }
+
+        private void Update()
+        {
+            try
+            {
+                Translations.Pump(OnTranslationArrived);
+                NativeInputActions.Tick();
+
+                if (NativeInputActions.TranslateInputPressed())
+                {
+                    ChatUi.TranslateInput();
+                }
+
+                Window?.Tick();
+
+                if (!_fontChecked && Time.unscaledTime > 1f)
+                {
+                    _fontChecked = true;
+                    FontSupport.Ensure();
+                }
+
+                if (Time.unscaledTime >= _nextMaintenance)
+                {
+                    _nextMaintenance = Time.unscaledTime + 2f;
+                    ChatRowRegistry.Cleanup();
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("SimpleTranslation: Update failed: " + ex);
+            }
+        }
+
+        private void OnTranslationArrived(TranslationResult result)
+        {
+            try
+            {
+                if (result.IsReverse)
+                {
+                    ChatUi.WriteInput(result.Translation);
+                    return;
+                }
+
+                ChatRowRegistry.OnTranslation(result.Original, result.Translation);
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("SimpleTranslation: apply translation failed: " + ex);
+            }
+        }
+
+        private void OnGUI()
+        {
+            try
+            {
+                Window.Draw();
+                LanguageMenu.Draw();
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning("SimpleTranslation: OnGUI failed: " + ex);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            try
+            {
+                HarmonyInstance.UnpatchSelf();
+            }
+            catch
+            {
+                // ignored
+            }
+
+            try
+            {
+                Translations?.Dispose();
+            }
+            catch
+            {
+                // ignored
+            }
+
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+    }
+}

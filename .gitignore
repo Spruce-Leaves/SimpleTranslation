@@ -1,0 +1,6 @@
+bin/
+obj/
+*.user
+*.pdb
+*.deps.json
+install.*

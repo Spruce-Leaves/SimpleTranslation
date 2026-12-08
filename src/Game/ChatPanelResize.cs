@@ -1,0 +1,359 @@
+﻿using System;
+using System.Collections.Generic;
+using Assets.Scripts.Flight.UI;
+using Jundroo.Juicy.Widgets;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace SimpleTranslation
+{
+    /// <summary>
+    /// Adds a bottom-right resize grip to the native multiplayer chat panel.
+    /// The chat box is an Empty (TopLeft anchor, 495x300) that contains the
+    /// ScrollView + VerticalLayout "chat-messages"; the input row is a second
+    /// Empty (MiddleLeft anchor, 450 wide). Dragging the grip changes the box
+    /// width/height and the input row width; the size is saved to config and
+    /// re-applied every time the chat panel is opened.
+    /// </summary>
+    internal static class ChatPanelResize
+    {
+        internal const string GripName = "SimpleTranslationResizeGrip";
+        internal const float MinWidth = 260f;
+        internal const float MaxWidth = 2400f;
+        internal const float MinHeight = 120f;
+        internal const float MaxHeight = 1600f;
+
+        private static readonly Dictionary<MultiplayerChatScript, ChatResizeHandle> Handles =
+            new Dictionary<MultiplayerChatScript, ChatResizeHandle>();
+
+        public static void Install(MultiplayerChatScript script)
+        {
+            try
+            {
+                var settings = SimpleTranslationPlugin.Settings;
+                if (settings == null || !settings.ResizeEnabled.Value || script == null)
+                {
+                    return;
+                }
+
+                var root = script.Widget;
+                if (root == null || root.Rect == null)
+                {
+                    return;
+                }
+
+                var panels = root.FindWidgetsByClass("chat-open-visible");
+                if (panels == null || panels.Count < 2)
+                {
+                    SimpleTranslationPlugin.DebugLog("resize: chat panels not found");
+                    return;
+                }
+
+                // Identify the input panel through chat-input's parent instead
+                // of by pixel width: a narrow saved ChatWidth makes the input
+                // panel thinner than 400px and the width heuristic would skip
+                // the whole resize installation.
+                var chatInput = root.FindWidget("chat-input");
+                var inputPanelWidget = chatInput != null ? chatInput.Parent : null;
+                Widget messagePanel = null;
+                for (var i = 0; i < panels.Count; i++)
+                {
+                    var widget = panels[i];
+                    if (widget == null || widget.Rect == null || ReferenceEquals(widget, inputPanelWidget))
+                    {
+                        continue;
+                    }
+
+                    messagePanel = widget;
+                    break;
+                }
+
+                if (messagePanel == null || inputPanelWidget == null || inputPanelWidget.Rect == null)
+                {
+                    SimpleTranslationPlugin.DebugLog(
+                        "resize: chat panels not found (count=" + panels.Count + ")");
+                    return;
+                }
+
+                if (messagePanel.Rect.Find(GripName) != null)
+                {
+                    return; // already installed
+                }
+
+                // Stop the instance style from re-applying the prefab anchor /
+                // size / position on every refresh.
+                ChatLayout.DetachRectStyle(messagePanel);
+                ChatLayout.DetachRectStyle(inputPanelWidget);
+
+                var canvas = messagePanel.Rect.GetComponentInParent<Canvas>();
+
+                var go = new GameObject(GripName);
+                var rect = go.AddComponent<RectTransform>();
+                rect.SetParent(messagePanel.Rect, false);
+                rect.anchorMin = new Vector2(1f, 0f);
+                rect.anchorMax = new Vector2(1f, 0f);
+                rect.pivot = new Vector2(1f, 0f);
+                rect.sizeDelta = new Vector2(22f, 22f);
+                rect.anchoredPosition = Vector2.zero; // right-angle sides flush with the panel edges
+
+                var image = go.AddComponent<Image>();
+                image.sprite = CreateTriangleSprite();
+                image.color = new Color(1f, 1f, 1f, 0.18f);
+                image.raycastTarget = true;
+
+                var handle = go.AddComponent<ChatResizeHandle>();
+                handle.Initialize(
+                    messagePanel.Rect,
+                    inputPanelWidget.Rect,
+                    chatInput != null ? chatInput.Rect : null,
+                    canvas,
+                    settings);
+
+                Handles[script] = handle;
+                SimpleTranslationPlugin.DebugLog("resize: grip installed");
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "SimpleTranslation: installing chat resize failed: " + ex);
+            }
+        }
+
+        /// <summary>
+        /// Re-applies the saved size. Chat open/close runs an animation that can
+        /// overwrite sizeDelta, so the handle also re-applies once after it ends.
+        /// </summary>
+        public static void Apply(MultiplayerChatScript script)
+        {
+            if (script == null)
+            {
+                return;
+            }
+
+            if (Handles.TryGetValue(script, out var handle) && handle != null)
+            {
+                handle.Reapply();
+            }
+        }
+
+        /// <summary>
+        /// Equilateral right triangle, right-bottom half of the square cut by the
+        /// top-right to bottom-left diagonal. Kept procedural so no asset file is
+        /// needed and the color matches the old square grip.
+        /// </summary>
+        private static Sprite CreateTriangleSprite()
+        {
+            const int size = 24;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+
+            var pixels = new Color32[size * size];
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    var inside = x >= y; // bottom-right half
+                    pixels[y * size + x] = inside
+                        ? new Color32(255, 255, 255, 255)
+                        : new Color32(255, 255, 255, 0);
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+    }
+
+    internal sealed class ChatResizeHandle : MonoBehaviour,
+        IPointerDownHandler, IDragHandler, IEndDragHandler
+    {
+        private RectTransform _messagePanel;
+        private RectTransform _inputPanel;
+        private RectTransform _chatInput;
+        private Canvas _canvas;
+        private PluginConfig _settings;
+        private Vector2 _startSize;
+        private Vector2 _startPointer;
+
+        public void Initialize(
+            RectTransform messagePanel,
+            RectTransform inputPanel,
+            RectTransform chatInput,
+            Canvas canvas,
+            PluginConfig settings)
+        {
+            _messagePanel = messagePanel;
+            _inputPanel = inputPanel;
+            _chatInput = chatInput;
+            _canvas = canvas;
+            _settings = settings;
+
+            ApplySize(new Vector2(settings.ChatWidth.Value, settings.ChatHeight.Value));
+        }
+
+        private bool _dragging;
+
+        public void Reapply()
+        {
+            if (_settings == null)
+            {
+                return;
+            }
+
+            ApplySize(SavedSize());
+        }
+
+        // Style passes and layout animations can write the rects at any time;
+        // re-assert the saved size every frame (the Ensure* helpers bail out
+        // when nothing drifted). While the grip is being dragged, OnDrag owns
+        // the size and the saved config is updated on release.
+        private void LateUpdate()
+        {
+            if (_settings == null || _messagePanel == null || _dragging)
+            {
+                return;
+            }
+
+            if (Time.unscaledTime < ChatInputResize.InputDraggingUntil)
+            {
+                return;
+            }
+
+            ApplySize(SavedSize());
+        }
+
+        private Vector2 SavedSize()
+        {
+            return new Vector2(_settings.ChatWidth.Value, _settings.ChatHeight.Value);
+        }
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (_messagePanel == null)
+            {
+                return;
+            }
+
+            _dragging = true;
+            // Stop the input splitter from re-asserting its own height while
+            // this drag owns the message box.
+            ChatInputResize.SuppressUntil = Time.unscaledTime + 0.5f;
+            ChatInputResize.InputDraggingUntil = 0f;
+
+            // The rect height already had the input-row growth subtracted.
+            // Drag against the configured base height instead, otherwise the
+            // first drag frame shaves the reduction off a second time.
+            _startSize = new Vector2(
+                _messagePanel.rect.width,
+                _messagePanel.rect.height + ChatInputResize.GetHeightReduction());
+            _startPointer = eventData.position;
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (_messagePanel == null)
+            {
+                return;
+            }
+
+            var scale = _canvas != null && _canvas.rootCanvas != null
+                ? Mathf.Max(0.01f, _canvas.rootCanvas.scaleFactor)
+                : 1f;
+
+            var dx = (eventData.position.x - _startPointer.x) / scale;
+            var dy = (eventData.position.y - _startPointer.y) / scale;
+
+            ChatInputResize.SuppressUntil = Time.unscaledTime + 0.5f;
+
+            var reduction = ChatInputResize.GetHeightReduction();
+            var minBase = Mathf.Max(
+                ChatPanelResize.MinHeight,
+                ChatLayout.MinMessageHeight + reduction);
+
+            var size = new Vector2(
+                Mathf.Clamp(_startSize.x + dx, ChatPanelResize.MinWidth, ChatPanelResize.MaxWidth),
+                Mathf.Clamp(_startSize.y - dy, minBase, ChatPanelResize.MaxHeight));
+
+            ApplySize(size);
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            _dragging = false;
+
+            if (_settings == null || _messagePanel == null)
+            {
+                return;
+            }
+
+            _settings.ChatWidth.Value = _messagePanel.rect.width;
+            // Store the height as if the input row had one line, so the
+            // splitter and the corner grip agree when the chat reopens.
+            _settings.ChatHeight.Value = _messagePanel.rect.height
+                + ChatInputResize.GetHeightReduction();
+
+            try
+            {
+                _settings.File.Save();
+            }
+            catch
+            {
+                // ignored
+            }
+        }
+
+        private void ApplySize(Vector2 size)
+        {
+            if (_messagePanel != null)
+            {
+                // Height is the configured box height minus the rows the input
+                // row has grown by, so both the corner drag and the splitter
+                // agree on the same message-box height. Keep the top edge put:
+                // the box hangs from the top of the screen, only its bottom
+                // edge follows the pointer.
+                var reduction = ChatInputResize.GetHeightReduction();
+                var messageHeight = Mathf.Max(
+                    ChatLayout.MinMessageHeight, size.y - reduction);
+                var top = ChatLayout.TopEdge(_messagePanel);
+
+                var messageWidget = _messagePanel.GetComponent<Widget>();
+                if (messageWidget != null)
+                {
+                    ChatLayout.ApplyPanel(
+                        messageWidget,
+                        ChatLayout.TopLeftAnchor,
+                        ChatLayout.TopLeftPivot,
+                        size.x,
+                        messageHeight,
+                        top);
+                }
+                else
+                {
+                    _messagePanel.sizeDelta = new Vector2(
+                        size.x, messageHeight);
+                }
+            }
+
+            if (_inputPanel != null)
+            {
+                var inputWidth = Mathf.Max(ChatPanelResize.MinWidth - 45f, size.x - 45f);
+                var inputWidget = _inputPanel.GetComponent<Widget>();
+                if (inputWidget != null)
+                {
+                    // Width only: height/position belong to the input splitter,
+                    // and writing them here made the two handles race (flicker).
+                    ChatLayout.SetWidth(inputWidget, inputWidth);
+                }
+                else
+                {
+                    _inputPanel.sizeDelta = new Vector2(inputWidth, _inputPanel.sizeDelta.y);
+                }
+            }
+        }
+    }
+}

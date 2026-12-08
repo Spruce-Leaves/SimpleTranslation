@@ -1,0 +1,412 @@
+﻿using System;
+using System.Reflection;
+using System.Text;
+using System.Xml.Linq;
+using Jundroo.Juicy;
+using Jundroo.Juicy.Widgets;
+using UnityEngine;
+
+namespace SimpleTranslation
+{
+    /// <summary>
+    /// Reverse-translation target language picker. Tries to build a native Juicy
+    /// dialog (same look as the game's own dialogs) through
+    /// IWidgetContext.LoadWidgetFromXml; if that fails it falls back to a small
+    /// IMGUI window so the feature never becomes unusable.
+    /// </summary>
+    internal static class LanguageMenu
+    {
+        private const int ImGuiWindowId = 0x53544C32;
+
+        private static readonly string[] Common =
+        {
+            "en-US", "zh-CN", "zh-TW", "ja", "ko", "ru",
+            "fr", "de", "es", "pt", "it", "tr", "ar", "hi",
+        };
+
+        private static readonly Handler Callbacks = new Handler();
+
+        private static Widget _panel;
+        private static bool _openImGui;
+        private static Rect _window = new Rect(200f, 160f, 220f, 440f);
+        private static string _custom = string.Empty;
+
+        internal static Widget Panel
+        {
+            get { return _panel; }
+        }
+
+        public static void Open(IWidgetContext context)
+        {
+            Open(context, new Vector2(Screen.width * 0.5f, Screen.height * 0.4f));
+        }
+
+        public static void Open(IWidgetContext context, Vector2 screenPosition)
+        {
+            CloseNative();
+            _openImGui = false;
+
+            if (context == null || context.Root == null)
+            {
+                OpenImGuiFallback(new Vector2(Screen.width * 0.5f, Screen.height * 0.4f));
+                return;
+            }
+
+            try
+            {
+                // The string overload treats its argument as a resource PATH
+                // (calls IResourceLoader.LoadXml). The XElement overload is the
+                // one that parses an inline layout, but IWidgetContext only
+                // exposes the string overload, so invoke the concrete method.
+                var loadMethod = context.GetType().GetMethod(
+                    "LoadWidgetFromXml",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null,
+                    new[] { typeof(XElement), typeof(Widget) },
+                    null);
+
+                if (loadMethod == null)
+                {
+                    SimpleTranslationPlugin.Log?.LogWarning(
+                        "language menu: XElement overload of LoadWidgetFromXml not found, using IMGUI fallback.");
+                    OpenImGuiFallback(new Vector2(Screen.width * 0.5f, Screen.height * 0.4f));
+                    return;
+                }
+
+                // Preferred: two columns. The GridLayout prefab may be missing
+                // in some builds, so fall back to the single-column layout
+                // instead of dropping straight to the IMGUI window.
+                _panel = TryCreate(context, loadMethod, screenPosition, true);
+                if (_panel == null)
+                {
+                    _panel = TryCreate(context, loadMethod, screenPosition, false);
+                }
+
+                if (_panel == null)
+                {
+                    SimpleTranslationPlugin.Log?.LogWarning(
+                        "language menu: native panel was not created, using IMGUI fallback.");
+                    OpenImGuiFallback(new Vector2(Screen.width * 0.5f, Screen.height * 0.4f));
+                    return;
+                }
+
+                _panel.EventHandler = Callbacks;
+                _panel.SetVisible(true);
+                AddButtonLabels(_panel);
+                SimpleTranslationPlugin.DebugLog("language menu: native panel opened");
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "language menu: native open failed: " + ex);
+                OpenImGuiFallback(new Vector2(Screen.width * 0.5f, Screen.height * 0.4f));
+            }
+        }
+
+        private static Widget TryCreate(
+            IWidgetContext context,
+            MethodInfo loadMethod,
+            Vector2 screenPosition,
+            bool twoColumns)
+        {
+            try
+            {
+                var element = XElement.Parse(BuildXml(screenPosition, twoColumns));
+                return loadMethod.Invoke(context, new object[] { element, context.Root }) as Widget;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "language menu: creating panel (twoColumns=" + twoColumns + ") failed: "
+                    + (ex.InnerException != null ? ex.InnerException.Message : ex.Message));
+                return null;
+            }
+        }
+
+        public static void Draw()
+        {
+            if (!_openImGui)
+            {
+                return;
+            }
+
+            var oldSkin = GUI.skin;
+            try
+            {
+                _window = GUI.Window(ImGuiWindowId, _window, DrawImGui, "Reverse target language");
+            }
+            finally
+            {
+                GUI.skin = oldSkin;
+            }
+        }
+
+        internal static void Select(string language)
+        {
+            var settings = SimpleTranslationPlugin.Settings;
+            if (settings == null || string.IsNullOrEmpty(language))
+            {
+                return;
+            }
+
+            settings.ReverseTargetLanguage.Value = language.Trim();
+            try
+            {
+                settings.File.Save();
+            }
+            catch
+            {
+                // ignored
+            }
+
+            ChatUi.RefreshLabel();
+            CloseNative();
+            _openImGui = false;
+        }
+
+        internal static void CloseNative()
+        {
+            if (_panel == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _panel.Destroy();
+            }
+            catch
+            {
+                // ignored
+            }
+
+            _panel = null;
+        }
+
+        /// <summary>
+        /// TextWidget only resolves attributes from TextAttributes, which has no
+        /// anchor/width/height entries. A label placed inside a Button (not a
+        /// layout group) therefore keeps a zero-sized rect and never renders.
+        /// Build the TMP labels ourselves: same approach as the round language
+        /// button, which is known to render.
+        /// </summary>
+        private static void AddButtonLabels(Widget panel)
+        {
+            if (panel == null)
+            {
+                return;
+            }
+
+            try
+            {
+                AddButtonLabelsRecursive(panel);
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "language menu: adding button labels failed: " + ex);
+            }
+        }
+
+        private static void AddButtonLabelsRecursive(Widget widget)
+        {
+            if (widget == null)
+            {
+                return;
+            }
+
+            var children = widget.Widgets;
+            if (children == null)
+            {
+                return;
+            }
+
+            foreach (var child in children)
+            {
+                if (child == null)
+                {
+                    continue;
+                }
+
+                if (child is ButtonWidget button)
+                {
+                    AddButtonLabel(button);
+                }
+
+                AddButtonLabelsRecursive(child);
+            }
+        }
+
+        private static void AddButtonLabel(ButtonWidget button)
+        {
+            var caption = CaptionFor(button.Id);
+            if (string.IsNullOrEmpty(caption) || button.Rect == null)
+            {
+                return;
+            }
+
+            var go = new GameObject("SimpleTranslationLabel");
+            var rect = go.AddComponent<RectTransform>();
+            rect.SetParent(button.Rect, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            var label = go.AddComponent<TMPro.TextMeshProUGUI>();
+            label.font = TMPro.TMP_Settings.defaultFontAsset;
+            label.fontSize = 16f;
+            label.color = Color.white;
+            label.alignment = TMPro.TextAlignmentOptions.Center;
+            label.raycastTarget = false;
+            label.text = caption;
+        }
+
+        private static string CaptionFor(string id)
+        {
+            switch (id)
+            {
+                case "apply-custom":
+                    return "Apply custom";
+                case "close-menu":
+                    return "Close";
+                default:
+                    return string.IsNullOrEmpty(id) ? null : id;
+            }
+        }
+
+        private static string BuildXml(Vector2 screenPosition, bool twoColumns)
+        {
+            // Convert top-left screen coords to the root canvas space, offset
+            // from the screen centre (the panel anchors at MiddleCenter).
+            var canvas = SimpleTranslationPlugin.ChatCanvas;
+            var scale = canvas != null ? Mathf.Max(0.01f, canvas.scaleFactor) : 1f;
+            var offsetX = (screenPosition.x - Screen.width * 0.5f) / scale;
+            var offsetY = (Screen.height * 0.5f - screenPosition.y) / scale;
+
+            var builder = new StringBuilder(8192);
+            builder.Append("<Xml>");
+            // Base stylesheet supplies the btn/btn-primary/btn-default classes;
+            // LoadWidgetFromXml starts from an empty stylesheet otherwise.
+            builder.Append("<Stylesheets><Stylesheet path=\"Xml/Styles\" /></Stylesheets>");
+            builder.Append("<Widgets>");
+            builder.Append("<Empty id=\"simpletranslation-langmenu\" anchor=\"MiddleCenter\" position=\"")
+                .Append(Mathf.RoundToInt(offsetX)).Append(' ').Append(Mathf.RoundToInt(offsetY))
+                .Append("\" width=\"340\" sizeFitter=\"Vertical\">");
+            builder.Append("<Image color=\"#000000D0\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
+            builder.Append("<VerticalLayout id=\"lang-list\" spacing=\"2\" padding=\"8\" anchor=\"TopStretch\" sizeFitter=\"Vertical\">");
+            builder.Append("<Text text=\"Reverse target language\" fontSize=\"18\" alignment=\"Center\" />");
+            if (twoColumns)
+            {
+                // Two columns inside the same 340px panel: 158px cells +
+                // 2px spacing + 16px padding = 334px.
+                builder.Append("<GridLayout id=\"lang-grid\" constraint=\"FixedColumnCount\" constraintCount=\"2\" cellSize=\"158 22\" spacing=\"2\" padding=\"0\" childAlignment=\"MiddleCenter\" sizeFitter=\"Vertical\">");
+            }
+
+            for (var i = 0; i < Common.Length; i++)
+            {
+                // Labels are added as TMP components after loading (see
+                // AddButtonLabels); a <Text> child of a Button has no layout
+                // parent and renders at zero size.
+                builder.Append("<Button id=\"").Append(Common[i])
+                    .Append("\" class=\"btn btn-default\"")
+                    .Append(twoColumns ? string.Empty : " height=\"22\"")
+                    .Append(" onClick=\"OnLanguageClicked\" />");
+            }
+
+            if (twoColumns)
+            {
+                builder.Append("</GridLayout>");
+            }
+            builder.Append("<Input id=\"custom-lang\" placeholderText=\"Custom code (en-US, zh-CN...)\" height=\"26\" />");
+            builder.Append("<Button id=\"apply-custom\" class=\"btn btn-primary\" height=\"26\" onClick=\"OnCustomClicked\" />");
+            builder.Append("<Button id=\"close-menu\" class=\"btn btn-default\" height=\"26\" onClick=\"OnCloseClicked\" />");
+            builder.Append("</VerticalLayout>");
+            builder.Append("</Empty>");
+            builder.Append("</Widgets>");
+            builder.Append("</Xml>");
+            return builder.ToString();
+        }
+
+        private static void OpenImGuiFallback(Vector2 position)
+        {
+            _openImGui = true;
+            _window = new Rect(
+                Mathf.Clamp(position.x - 110f, 0f, Mathf.Max(0f, Screen.width - 220f)),
+                Mathf.Clamp(position.y - 120f, 0f, Mathf.Max(0f, Screen.height - 440f)),
+                220f,
+                440f);
+            _custom = SimpleTranslationPlugin.Settings?.ReverseTargetLanguage?.Value ?? string.Empty;
+        }
+
+        private static void DrawImGui(int id)
+        {
+            GUILayout.BeginVertical();
+
+            var current = SimpleTranslationPlugin.Settings?.ReverseTargetLanguage?.Value ?? string.Empty;
+            for (var i = 0; i < Common.Length; i++)
+            {
+                var active = string.Equals(Common[i], current, StringComparison.OrdinalIgnoreCase);
+                var oldColor = GUI.backgroundColor;
+                if (active)
+                {
+                    GUI.backgroundColor = new Color(0.45f, 0.8f, 1f);
+                }
+
+                if (GUILayout.Button(Common[i], GUILayout.Height(22f)))
+                {
+                    Select(Common[i]);
+                }
+
+                GUI.backgroundColor = oldColor;
+            }
+
+            GUILayout.Space(4f);
+            _custom = GUILayout.TextField(_custom ?? string.Empty);
+            if (GUILayout.Button("Apply custom"))
+            {
+                if (!string.IsNullOrWhiteSpace(_custom))
+                {
+                    Select(_custom);
+                }
+            }
+
+            if (GUILayout.Button("Close"))
+            {
+                _openImGui = false;
+            }
+
+            GUILayout.EndVertical();
+            GUI.DragWindow(new Rect(0f, 0f, _window.width, 22f));
+        }
+
+        private sealed class Handler
+        {
+            public void OnLanguageClicked(Widget widget)
+            {
+                if (widget != null && !string.IsNullOrEmpty(widget.Id))
+                {
+                    Select(widget.Id);
+                }
+            }
+
+            public void OnCustomClicked(Widget widget)
+            {
+                var input = LanguageMenu.Panel != null
+                    ? LanguageMenu.Panel.FindWidget("custom-lang") as InputWidget
+                    : null;
+
+                if (input != null && !string.IsNullOrWhiteSpace(input.Text))
+                {
+                    Select(input.Text);
+                }
+            }
+
+            public void OnCloseClicked(Widget widget)
+            {
+                CloseNative();
+            }
+        }
+    }
+}

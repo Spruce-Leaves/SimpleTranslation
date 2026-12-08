@@ -1,0 +1,316 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Assets.Scripts.Flight.UI;
+using HarmonyLib;
+using Jundroo.Juicy.Widgets;
+
+namespace SimpleTranslation
+{
+    internal sealed class ChatRow
+    {
+        public MultiplayerChatScript Script;
+        public object Message;
+        public Widget Row;
+        public TextWidget Text;
+        public string Original;
+    }
+
+    /// <summary>
+    /// Tracks the chat row widgets that the game creates for each message so a
+    /// translation arriving later can be written back into the existing row.
+    /// </summary>
+    internal static class ChatRowRegistry
+    {
+        private static readonly List<ChatRow> Rows = new List<ChatRow>();
+
+        private static readonly FieldInfo WidgetsField =
+            AccessTools.Field(typeof(Widget), "_widgets");
+
+        private static MultiplayerChatScript _previewScript;
+        private static object _previewMessage;
+
+        /// <summary>
+        /// Returns the widget that was just inserted at the top of a container.
+        /// Reading Widget._widgets is more reliable than transform.GetChild(0)
+        /// because a ScrollView container can own non-widget children (viewport,
+        /// scrollbars) before the first message row.
+        /// </summary>
+        public static Widget GetTopmostRow(Widget container)
+        {
+            if (container == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var widgets = WidgetsField?.GetValue(container) as List<Widget>;
+                if (widgets != null && widgets.Count > 0)
+                {
+                    return widgets[0];
+                }
+            }
+            catch
+            {
+                // fall through to the transform-based lookup
+            }
+
+            try
+            {
+                var transform = container.transform;
+                if (transform != null && transform.childCount > 0)
+                {
+                    return transform.GetChild(0).GetComponent<Widget>();
+                }
+            }
+            catch
+            {
+                // ignored
+            }
+
+            return null;
+        }
+
+        public static void Add(MultiplayerChatScript script, object message, Widget row, TextWidget text)
+        {
+            if (script == null || message == null || row == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < Rows.Count; i++)
+            {
+                var existing = Rows[i];
+                if (existing.Script == script && ReferenceEquals(existing.Message, message))
+                {
+                    existing.Row = row;
+                    existing.Text = text;
+                    Apply(existing);
+                    return;
+                }
+            }
+
+            var entry = new ChatRow
+            {
+                Script = script,
+                Message = message,
+                Row = row,
+                Text = text,
+                Original = ChatReflection.GetMessageText(message) ?? string.Empty,
+            };
+
+            SimpleTranslationPlugin.DebugLog(
+                "row add text='" + entry.Original + "' textWidget=" + (text != null));
+
+            Rows.Add(entry);
+            if (Rows.Count > 512)
+            {
+                Rows.RemoveAt(0);
+            }
+
+            Apply(entry);
+        }
+
+        public static void SetPreviewMessage(MultiplayerChatScript script, object message)
+        {
+            _previewScript = script;
+            _previewMessage = message;
+        }
+
+        public static void OnTranslation(string original, string translation)
+        {
+            if (string.IsNullOrEmpty(original))
+            {
+                return;
+            }
+
+            SimpleTranslationPlugin.DebugLog(
+                "translation arrived '" + original + "' rows=" + Rows.Count);
+
+            for (var i = Rows.Count - 1; i >= 0; i--)
+            {
+                var row = Rows[i];
+                if (row.Row == null || row.Text == null)
+                {
+                    Rows.RemoveAt(i);
+                    continue;
+                }
+
+                if (!Matches(row.Message, original))
+                {
+                    continue;
+                }
+
+                Apply(row);
+            }
+
+            ApplyPreview(original);
+        }
+
+        public static void ApplyAll()
+        {
+            for (var i = Rows.Count - 1; i >= 0; i--)
+            {
+                var row = Rows[i];
+                if (row.Row == null || row.Text == null)
+                {
+                    Rows.RemoveAt(i);
+                    continue;
+                }
+
+                Apply(row);
+            }
+        }
+
+        public static void RequeueAll()
+        {
+            var service = SimpleTranslationPlugin.Translations;
+            if (service == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < Rows.Count; i++)
+            {
+                var row = Rows[i];
+                if (row.Row == null || string.IsNullOrEmpty(row.Original))
+                {
+                    continue;
+                }
+
+                service.Enqueue(row.Original);
+            }
+        }
+
+        public static void Cleanup()
+        {
+            for (var i = Rows.Count - 1; i >= 0; i--)
+            {
+                var row = Rows[i];
+                if (row.Row == null || row.Text == null)
+                {
+                    Rows.RemoveAt(i);
+                }
+            }
+        }
+
+        private static void Apply(ChatRow row)
+        {
+            try
+            {
+                var settings = SimpleTranslationPlugin.Settings;
+                if (settings == null || row == null || row.Row == null)
+                {
+                    return;
+                }
+
+                var tooltip = ChatDisplay.TooltipFor(row.Message);
+                row.Row.Tooltip = tooltip;
+                row.Row.TooltipPosition = ParseBubblePosition(settings.BubblePosition.Value);
+                if (row.Text != null)
+                {
+                    row.Text.Tooltip = tooltip;
+                }
+
+                if (settings.ResolveMode() == ChatTranslationMode.Bubble)
+                {
+                    return;
+                }
+
+                var richText = ChatDisplay.BuildLayoutRichText(
+                    row.Script,
+                    row.Text,
+                    ChatReflection.GetPlayerName(row.Message),
+                    row.Original,
+                    settings.ResolveMode());
+                SimpleTranslationPlugin.DebugLog(
+                    "row apply mode=" + settings.ResolveMode()
+                    + " rich=" + (!string.IsNullOrEmpty(richText))
+                    + " text=" + (row.Text != null));
+
+                if (!string.IsNullOrEmpty(richText) && row.Text != null)
+                {
+                    row.Text.RichText = richText;
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "SimpleTranslation: apply chat row failed: " + ex);
+            }
+        }
+
+        private static void ApplyPreview(string original)
+        {
+            try
+            {
+                if (_previewScript == null || _previewMessage == null)
+                {
+                    return;
+                }
+
+                if (!Matches(_previewMessage, original))
+                {
+                    return;
+                }
+
+                var root = _previewScript.Widget;
+                if (root == null)
+                {
+                    return;
+                }
+
+                var text = root.FindWidget("chat-preview-text") as TextWidget;
+                if (text == null || !text.Visible)
+                {
+                    return;
+                }
+
+                var richText = ChatDisplay.BuildLayoutRichText(
+                    _previewScript,
+                    text,
+                    ChatReflection.GetPlayerName(_previewMessage),
+                    ChatReflection.GetMessageText(_previewMessage),
+                    SimpleTranslationPlugin.Settings.ResolveMode());
+                if (!string.IsNullOrEmpty(richText))
+                {
+                    text.RichText = richText;
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "SimpleTranslation: apply chat preview failed: " + ex);
+            }
+        }
+
+        private static TooltipPosition ParseBubblePosition(string value)
+        {
+            switch ((value ?? "Above").Trim().ToLowerInvariant())
+            {
+                case "below":
+                    return TooltipPosition.Below;
+                case "left":
+                    return TooltipPosition.Left;
+                case "right":
+                    return TooltipPosition.Right;
+                default:
+                    return TooltipPosition.Above;
+            }
+        }
+
+        private static bool Matches(object message, string original)
+        {
+            var messageText = ChatReflection.GetMessageText(message);
+            if (string.IsNullOrEmpty(messageText) || string.IsNullOrEmpty(original))
+            {
+                return false;
+            }
+
+            return string.Equals(messageText, original, StringComparison.Ordinal) ||
+                   messageText.StartsWith(original, StringComparison.Ordinal) ||
+                   original.StartsWith(messageText, StringComparison.Ordinal);
+        }
+    }
+}

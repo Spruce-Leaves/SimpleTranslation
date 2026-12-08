@@ -1,0 +1,284 @@
+﻿# SimpleTranslation
+
+SimplePlanes 2 聊天栏实时翻译插件（BepInEx 5 / Harmony）。
+
+监听游戏内多人聊天（飞行场景与设计师共用同一套聊天栏），把每条消息送去外部翻译 API，
+再按你选择的模式把译文显示回聊天栏。翻译在后台线程完成，不阻塞游戏主线程。
+
+---
+
+## 1. 三种显示模式
+
+| 模式 | 聊天栏显示 | 鼠标悬停 |
+|---|---|---|
+| `overwrite` | 只显示译文（覆盖原句） | 显示原消息 |
+| `bilingual` | 原文 + 分隔符 + 译文（默认换行，两行对照） | 无 |
+| `bubble` | 保持原文 | 显示译文 |
+
+模式可以在设置窗口里切换，也可以直接改 config 后重载。设置窗口的热键已接入游戏原版按键：
+**设置 → 按键 → Other → `SimpleTranslation: Open/Close Settings`**（默认 `F8`，不会和原版
+隐藏 UI 的 `F9` 冲突），玩家可以在那里改成键盘键。
+
+装好 **GravyMenu** 后，`GravyMenu` 面板里会多出一个 **「简单翻译」** 页，所有设置项
+（含中文显示名和中文分组）都可以在游戏内直接改；改动 1.5 秒后自动写回
+`BepInEx/config/com.sp2.simpletranslation.cfg`，不需要手动保存。
+
+---
+
+## 2. 安装
+
+1. 给 SimplePlanes 2 安装 **BepInEx 5.4.23.2（x64）**，确认
+   `<游戏目录>/BepInEx/core/BepInEx.dll` 存在。
+2. 把 `build/SimpleTranslation.dll` 放到：
+
+   ```text
+   <游戏目录>/BepInEx/plugins/SimpleTranslation/SimpleTranslation.dll
+   ```
+
+3. **完全退出游戏**后再覆盖 DLL。BepInEx 会递归加载 `plugins` 下的 DLL，
+   请确认没有在别的子目录里留下旧的 `SimpleTranslation*.dll`。
+4. 启动游戏，进入有聊天栏的场景，按默认热键 `F8`（或 设置 → 按键 → Other 里
+   `SimpleTranslation: Open/Close Settings` 绑定的键）打开设置。
+
+也可以直接用仓库里的脚本：
+
+```powershell
+# Windows
+.\install.ps1 -GameRoot "<Steam 库>/steamapps/common/SimplePlanes 2"
+```
+
+---
+
+## 3. 配置
+
+首次启动游戏后会生成：
+
+```text
+<游戏目录>/BepInEx/config/com.sp2.simpletranslation.cfg
+```
+
+最关键的几项：
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `General/Enabled` | `true` | 总开关 |
+| `General/Mode` | `overwrite` | `overwrite` / `bilingual` / `bubble` |
+| `General/TargetLanguage` | `auto` | `auto` = 跟随游戏/系统语言；也可写 `zh-CN`、`zh-TW`、`en`、`ja` 等 |
+| `General/BilingualSeparator` | `\n` | 双语模式的分隔符；`\n` 为换行，`\t` 为制表符 |
+| `Translation/Provider` | `openai` | `openai` / `google` / `deepl` / `baidu` / `tencent` / `custom` |
+| `Translation/Proxy` | `""` | 可选 HTTP 代理，如 `http://127.0.0.1:7890`；留空=跟随系统代理 |
+| `Translation/RequestIntervalMs` | `150` | 两条请求之间的最小间隔，避免限流 |
+| `Translation/TimeoutSeconds` | `12` | 单次请求超时 |
+| `Translation/MaxRetries` | `2` | 失败重试次数 |
+| `Translation/CacheSize` | `1000` | 原文→译文的 LRU 缓存条数 |
+| `UI/Hotkey` | `F8` | 设置窗口的**兜底**物理键（Unity `KeyCode` 名称） |
+| `Translation/ReverseTargetLanguage` | `en-US` | 反向翻译目标语言（输入框按 `F7`/自定义键） |
+| `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `baidu`/`tencent` 或 OpenAI 兼容（DeepSeek） |
+
+> **Google 端点提示**：`translate.googleapis.com` 在中国大陆通常不可达，日志里会表现为
+> `request timed out` / `A task was canceled`。需要代理/镜像，或者改用百度、腾讯、
+> OpenAI 兼容接口。
+>
+> **关于梯子/系统代理**：Unity 的 Mono 运行时不保证读取 Windows 的 WinINet 系统代理，
+> 所以浏览器能上 Google 不代表插件能上。请在 GravyMenu「简单翻译 → 翻译接口 → 代理地址」
+> 里显式填梯子的本地 HTTP 代理，例如 Clash 默认 `http://127.0.0.1:7890`、
+> V2Ray 常见 `http://127.0.0.1:10809`。留空表示跟随系统代理；填了之后新请求会立即走代理
+> （配置 1.5 秒自动保存，provider 会自动重建）。
+
+### 3.1 OpenAI 兼容接口（默认）
+
+适用于 OpenAI、DeepSeek、任何兼容 `/chat/completions` 的服务：
+
+```toml
+[Translation]
+Provider = "openai"
+
+[OpenAI]
+BaseUrl = "https://api.deepseek.com/v1"
+ApiKey = "sk-..."
+Model = "deepseek-chat"
+```
+
+`SystemPrompt` 里的 `{target}` 会被替换成目标语言名称（例如 `Simplified Chinese`）。
+
+### 3.2 Google 翻译免费端点
+
+零配置、无需 Key，但需要能访问 `translate.googleapis.com`，且可能被限流。
+可把 `Google/Endpoint` 换成自建或镜像地址。
+
+### 3.3 DeepL
+
+```toml
+[Translation]
+Provider = "deepl"
+
+[DeepL]
+ApiKey = "xxxxxxxx-xxxx-xxxx-xxxx:fx"
+UseFreeApi = true
+```
+
+### 3.4 百度翻译
+
+```toml
+[Translation]
+Provider = "baidu"
+
+[Baidu]
+AppId = "..."
+SecretKey = "..."
+```
+
+### 3.5 腾讯云机器翻译
+
+```toml
+[Translation]
+Provider = "tencent"
+
+[Tencent]
+SecretId = "..."
+SecretKey = "..."
+Region = "ap-guangzhou"
+ProjectId = 0
+```
+
+### 3.6 样式（GravyMenu → 简单翻译 → 样式）
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `Style/BubblePosition` | `Above` | 气泡相对聊天行的位置：`Above` / `Below` / `Left` / `Right` |
+| `Style/BubbleFontSize` | `0` | 气泡文字字号；`0`=游戏默认。tooltip 是共享模板，改动会影响所有原生气泡 |
+| `Style/BubbleColor` | 空 | 气泡文字颜色（`#RRGGBB`/`#RRGGBBAA`）；同样影响所有原生气泡 |
+| `Style/BilingualIndent` | `-1` | 双语译文缩进：`-1`=按玩家名长度自动，`0`=顶格 |
+| `Style/NameWrapThreshold` | `0` | 玩家名超过该字符数时，在 `>` 之后强制换行；`0`=不换行 |
+| `Style/ChatLeftAlign` | `false` | 原文/译文换行是否顶到聊天框左侧（关闭=按名字宽度缩进） |
+| `Style/ResizeEnabled` | `true` | 允许拖动聊天框右下角改变宽高和输入框宽度 |
+| `Style/ChatWidth` | `495` | 聊天框宽度；拖动右下角后自动保存 |
+| `Style/ChatHeight` | `300` | 聊天框高度；拖动右下角后自动保存 |
+
+说明：
+
+- **双语对齐**：译文行按 `玩家名> ` 的字符宽度缩进，与原文开头对齐；名字过长（超过阈值）时在 `>` 后换行。
+- **严格悬挂缩进**：用 TMP 的 `<line-indent>` 标签 + `TextMeshPro.GetPreferredValues` 按像素宽度计算，自动回绕的行也会缩进到 `名字> ` 之后；`ChatLeftAlign` 可改为顶格。
+- **原文过长时**：如果原文本身在 `名字> ` 之后就换行了，译文自动改为顶格（不再悬挂缩进），避免双重缩进。
+- **聊天框缩放**：聊天框右下角有一个半透明把手，拖动改宽高，输入面板宽度随之变化；松手后尺寸写入配置，重启保留。
+
+### 3.7 反向翻译
+
+在聊天输入框里输入文本后，按 **翻译键**（默认 `F7`，也是原版按键动作
+`SimpleTranslation_Translate Input`，可在 设置 → 按键 → Other 里改键），插件会把输入框
+文本翻译成 `Translation/ReverseTargetLanguage`（默认 `en-US`）并写回输入框，再由你决定
+是否发送。
+
+输入框里发送键右边有一个圆形语言按钮：
+
+- 点击打开语言下拉，常用语言（en-US / zh-CN / zh-TW / ja / ko / ru / fr / de / es / pt /
+  it / tr / ar / hi）点一下即切换；
+- 最后一项支持自定义语言代码（如 `en-US`、`zh-CN`），写入
+  `Translation/ReverseTargetLanguage` 并即时生效。
+
+### 3.8 自定义 HTTP 接口
+
+```toml
+[Translation]
+Provider = "custom"
+
+[Custom]
+Url = "https://example.com/translate?q={text_url}&to={target}"
+Method = "POST"
+Headers = "Authorization: Bearer xxx"
+Body = "{\"text\":{text_json},\"target\":\"{target}\"}"
+ResponsePath = "data.translations.0.text"
+```
+
+- `Url` 支持 `{text}`、`{text_url}`（URL 编码）、`{source}`、`{target}`。
+- `Body` 支持 `{text}`、`{text_json}`（JSON 转义）、`{source}`、`{target}`。
+- `ResponsePath` 是 `JToken.SelectToken` 路径；留空表示响应体本身就是译文。
+
+---
+
+## 4. 中文字体
+
+聊天译文由游戏自己的 TMP 文本组件显示。如果游戏默认字体没有中文字形：
+
+1. 已安装 `SP2Chinese` 等中文字体插件时，插件会检测到可用的中文 fallback 并直接复用。
+2. 否则 `General/FontFallback = true` 时，插件会尝试从系统字体
+   （微软雅黑 / 黑体 / 宋体 / 思源黑体 / PingFang 等）创建 TMP fallback。
+3. 如果系统没有任何中文字体，译文可能显示为方块。此时可安装 SP2Chinese，
+   或在 config 中关闭 `FontFallback` 后自行提供字体资源。
+
+---
+
+## 5. 工作原理（便于排错）
+
+- 通过 Harmony patch `MultiplayerChatScript.OnChatMessageReceived` 捕获新消息；
+- 后台线程调用翻译 API，结果经 `ConcurrentQueue` 回到主线程；
+- patch `MultiplayerChatScript.FormatMessageRichText`，在游戏格式化消息正文前替换为译文；
+- patch `CreateMessageWidget`，记录每条消息对应的行 Widget，译文晚到时写回该行；
+- 气泡/覆盖模式的 tooltip 设置在该行的 Juicy `Widget.Tooltip` 上；
+- TMP 富文本标签（如 `<link>`）在送入翻译 API 前会被替换为占位符，返回后还原。
+
+日志前缀统一为 `SimpleTranslation:`，可在 `BepInEx/LogOutput.log` 中搜索。
+
+---
+
+## 6. 已知限制
+
+- 只翻译通过游戏聊天栏显示的消息（`MultiplayerChatScript`）；大厅/主菜单若有独立聊天
+  实现，需要另外适配。
+- 自己发送的消息是否出现取决于服务器是否回传；不回传则不翻译。
+- 翻译是异步的：覆盖/双语模式会先短暂显示原文，译文到达后替换。
+- 极少数翻译服务会破坏占位符，导致 `<link>` 等富文本标签丢失（不影响文字本身）。
+- 多人游戏中只影响本地显示，不会修改发送出去的消息。
+
+---
+
+## 7. 构建
+
+```bash
+# Linux / CI：用 Roslyn csc 直接编译，不依赖 NuGet
+./build.sh
+
+# Windows：需要 .NET SDK
+.\build.ps1
+```
+
+输出：`build/SimpleTranslation.dll`。
+
+游戏程序集只作为编译引用（`Private=false`），不会被打进发布包。
+
+---
+
+## 8. 实机验证清单
+
+本仓库的 Linux 环境只能完成编译和静态校验；以下项目必须由 Windows 游戏实例确认：
+
+1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
+
+   ```text
+   SimpleTranslation 0.1.0 loaded.
+   SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
+   SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
+   SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
+   SimpleTranslation: Harmony hooks installed (3 methods).
+   ```
+
+2. 进入多人飞行/设计师，按默认 `F8` 打开设置，填入 API Key 并保存。
+3. 打开 设置 → 按键 → Other，确认有 `SimpleTranslation: Open/Close Settings` 条目，
+   并能改成其他键盘键；改键后新键立即生效。
+4. 打开 GravyMenu 面板，确认多出 **「简单翻译」** 页，且设置项显示中文名和中文分组。
+5. 把 `Translation/Provider` 设成你实际可用的后端并填 Key；日志里应出现
+   `SimpleTranslation: [原文] => [译文]`（`LogRequests=true` 时）或不再报
+   `translate failed`。
+6. 在聊天栏发一条英文消息（或让其他玩家发），确认：
+   - `overwrite`：原句被译文替换，悬停显示原句；
+   - `bilingual`：原文与译文同时显示，分隔符正确；
+   - `bubble`：原句不变，悬停显示译文。
+7. 切换模式、目标语言，确认已有消息行即时刷新。
+8. 中文译文没有显示为方块；若显示方块，检查日志里的字体 fallback 记录。
+9. 检查其他模组/零件属性输入框没有被本插件的样式影响（本插件不写 Juicy 样式）。
+10. 重新进入场景/换局后，新消息仍能翻译，旧行不会重复翻译。
+11. `BepInEx/plugins` 下没有重复的 `SimpleTranslation*.dll`。
+
+如果 patch 未生效，日志会输出 `SimpleTranslation: Harmony patch failed:` 加完整堆栈，
+请把该段日志发回来。
+
