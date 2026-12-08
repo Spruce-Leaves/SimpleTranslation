@@ -35,6 +35,11 @@ namespace SimpleTranslation
             "width", "height", "minWidth", "minHeight",
             "preferredWidth", "preferredHeight",
             "flexibleWidth", "flexibleHeight", "useLayoutElement",
+            // Input padding also lives in the style; if it stays there a
+            // refresh resets Padding.right to the XML value and the text runs
+            // under the buttons again (and the per-frame repair caused jank).
+            "padding", "padding-left", "padding-right",
+            "padding-top", "padding-bottom",
         };
 
         /// <summary>

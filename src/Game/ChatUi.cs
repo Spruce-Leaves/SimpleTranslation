@@ -317,8 +317,13 @@ namespace SimpleTranslation
             if (sendButtons != null && sendButtons.Count > 0 && sendButtons[0] != null &&
                 sendButtons[0].Rect != null)
             {
-                var sendRect = sendButtons[0].Rect;
+                var sendWidget = sendButtons[0];
+                var sendRect = sendWidget.Rect;
                 var sendX = Mathf.Min(sendRect.anchoredPosition.x, -95f);
+
+                // Drop the anchor/position entries so a style refresh cannot
+                // yank the button back to MiddleRight and force a relayout.
+                ChatLayout.DetachRectStyle(sendWidget);
                 PinToTop(sendRect, sendX);
                 _sendButtonRect = sendRect;
             }

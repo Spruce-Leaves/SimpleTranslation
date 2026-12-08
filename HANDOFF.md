@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 用途：新会话接手本插件时的完整上下文。基于本仓库实际代码、实机日志和反编译结果整理。
-> 最后更新：2025-12-09，版本 `0.0.1`，构建 `faa6ab61`（112,640 字节）。
+> 最后更新：2025-12-09，版本 `0.0.2`，构建 `4c9362ae`（113,152 字节）。
 
 ---
 
@@ -23,7 +23,7 @@ SimplePlanes 2（BepInEx 5 / Harmony）聊天栏实时翻译插件，支持覆�
   `SimpleTranslation.csproj` 的 `<Version>`。
 - 每次版本更新都必须 `git commit` 一次，提交信息用一句话简述本次更改；
   提交前先 `./build.sh` 并确认 `build/SimpleTranslation.dll` 已更新。
-- 当前版本：**0.0.1**（对应构建 `faa6ab61`）。
+- 当前版本：**0.0.2**（对应构建 `4c9362ae`）。
 
 ---
 
@@ -279,6 +279,11 @@ SimpleTranslation/
 30. **输入框圆角随高度变大**：背景 sprite 的 9-slice border 是 128px，输入行比 border 矮时
     Unity 会压缩 border，等效圆角 = 高度/2（胶囊）。`pixelsPerUnitMultiplier = 128/12`
     把角块压到 12px，圆角不再随高度变化。
+31. **输入/反向翻译卡顿**：`chat-input` 的 `padding-right` 仍在实例样式里（XML 值 50），
+    每次样式刷新都会把 `InputWidget.Padding` 重置成 50，而 `EnsureInputPadding` 每帧又改回
+    145 —— 每帧改 ChildLayout 的 offset 就每帧触发 TMP 重排。现在 `DetachRectStyle` 连
+    `padding*` 一起删掉；发送按钮也 `DetachRectStyle`，避免样式把 anchor 拉回 MiddleRight
+    引发每帧 relayout。`SetHeightStyle`/`EnsureInputPadding` 都只在值真的不同时才写。
 
 ---
 
@@ -334,10 +339,11 @@ SimpleTranslation/
 | `c9f64a0c` | 语言面板两列加单列兜底（GridLayout prefab 缺失时回退） |
 | `a6be03ab` | 修复拖动闪烁（宽度/高度职责分离）、拉高再缩回文本错位、缩进多一格 |
 | `c54bf547` | 系统消息不缩进、隐藏灰条配置、输入文本垂直对齐/宽高变化重建 |
-| `0.0.1` / `faa6ab61` | 语言面板完整汉化、按钮固定顶部、文本避开按钮、输入框圆角固定、版本号规则（最新） |
+| `0.0.1` / `faa6ab61` | 语言面板完整汉化、按钮固定顶部、文本避开按钮、输入框圆角固定、版本号规则 |
+| `0.0.2` / `4c9362ae` | 删除 `chat-input` 样式里的 padding/anchor，消除每帧布局重建导致的输入/反向翻译卡顿（最新） |
 
-最新：版本 `0.0.1`，`build/SimpleTranslation.dll`，112,640 字节，
-SHA256 `faa6ab61aa0c7de7cdbe31606ac12b7b6d0a506e03f62b70aaa97148ff74bbf6`。
+最新：版本 `0.0.2`，`build/SimpleTranslation.dll`，113,152 字节，
+SHA256 `4c9362ae3647fbdb6d1dc6586aeb1291cade60ce4386c287eace82ba67469d1e`。
 
 ---
 
