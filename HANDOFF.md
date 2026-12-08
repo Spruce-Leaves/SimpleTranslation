@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 用途：新会话接手本插件时的完整上下文。基于本仓库实际代码、实机日志和反编译结果整理。
-> 最后更新：2026-12-09，版本 `0.0.7`，构建 `1922f39c`（113,152 字节）。
+> 最后更新：2026-12-09，版本 `0.0.8`，构建 `6b1f7dbb`（113,664 字节）。
 
 ---
 
@@ -23,7 +23,7 @@ SimplePlanes 2（BepInEx 5 / Harmony）聊天栏实时翻译插件，支持覆�
   `SimpleTranslation.csproj` 的 `<Version>`。
 - 每次版本更新都必须 `git commit` 一次，提交信息用一句话简述本次更改；
   提交前先 `./build.sh` 并确认 `build/SimpleTranslation.dll` 已更新。
-- 当前版本：**0.0.7**（对应构建 `1922f39c`）。
+- 当前版本：**0.0.8**（对应构建 `6b1f7dbb`）。
 
 ---
 
@@ -285,6 +285,10 @@ SimpleTranslation/
     `padding*` 一起删掉；发送按钮也 `DetachRectStyle`，避免样式把 anchor 拉回 MiddleRight
     引发每帧 relayout。`SetHeightStyle`/`EnsureInputPadding` 都只在值真的不同时才写。
     删除样式属性时还要 `Styled.Remove(widget)`，否则缓存会以为尺寸已经写过而不再写回。
+34. **富文本占位符不能用私用区字符**：`\uE000`/`\uE001` 在翻译服务里会被删除或替换，
+    TMP 又把它渲染成豆腐块，于是 `<#4D754D>名字<#C8C8C8>:` 这类带颜色的名字翻译后变成
+    `□0□1□:`。现在占位符改为 `[[0]]`，`Restore` 再用正则容忍 `[[ 0 ]]`/`[0]`/`【0】`
+    等变体，并清掉旧版本残留的 `\uE000`/`\uE001`。
 32. **发送按钮位置**：发送按钮保持原生 x（最右侧），EN 按钮在它左边 `-48`；文本右侧内边距
     取 100（EN 左边缘距右 88）。不要再把发送按钮往左挪。
 33. **多行调高时文本宽度频闪**：`RebuildInputTextLayout` 的触发条件原用
@@ -351,10 +355,11 @@ SimpleTranslation/
 | `0.0.4` / `0d32de63` | 发送按钮回到最右、文本内边距改为直写 ChildLayout、0.5px 容差消除多行调高时文本频闪 |
 | `0.0.5` / `85df6299` | 发布前清理：移除反编译临时文件、脱敏本地路径、提交作者统一 |
 | `0.0.6` / `3ec4ce2c` | README 改为面向公众的客观语气，修正过时的版本/方法数/按钮位置/缩进说明 |
-| `0.0.7` / `1922f39c` | 许可证换成 PolyForm Noncommercial 1.0.0（CC BY-NC-SA 不适合软件），README 增加许可证章节（最新） |
+| `0.0.7` / `1922f39c` | 许可证换成 PolyForm Noncommercial 1.0.0（CC BY-NC-SA 不适合软件），README 增加许可证章节 |
+| `0.0.8` / `6b1f7dbb` | 富文本占位符从私用区字符改为 `[[n]]`，修复名字颜色标签被翻成一串方块（最新） |
 
-最新：版本 `0.0.7`，`build/SimpleTranslation.dll`，113,152 字节，
-SHA256 `1922f39c9c85da0225cca8f79fdeecdad2516d5f9ea99a7882c656da99f9f767`。
+最新：版本 `0.0.8`，`build/SimpleTranslation.dll`，113,664 字节，
+SHA256 `6b1f7dbbc4ece7c0cb09bb4cc649cf29a58f8861547433529b67f27cc7dfcb02`。
 
 ---
 
