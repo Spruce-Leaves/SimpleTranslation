@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 用途：新会话接手本插件时的完整上下文。基于本仓库实际代码、实机日志和反编译结果整理。
-> 最后更新：2025-12-09，版本 `0.0.6`，构建 `3ec4ce2c`（113,152 字节）。
+> 最后更新：2026-12-09，版本 `0.0.7`，构建 `1922f39c`（113,152 字节）。
 
 ---
 
@@ -23,7 +23,7 @@ SimplePlanes 2（BepInEx 5 / Harmony）聊天栏实时翻译插件，支持覆�
   `SimpleTranslation.csproj` 的 `<Version>`。
 - 每次版本更新都必须 `git commit` 一次，提交信息用一句话简述本次更改；
   提交前先 `./build.sh` 并确认 `build/SimpleTranslation.dll` 已更新。
-- 当前版本：**0.0.6**（对应构建 `3ec4ce2c`）。
+- 当前版本：**0.0.7**（对应构建 `1922f39c`）。
 
 ---
 
@@ -350,10 +350,11 @@ SimpleTranslation/
 | `0.0.3` / `59e80902` | `DetachRectStyle` 连同尺寸缓存一起清理，避免删掉样式后不再写回正确尺寸 |
 | `0.0.4` / `0d32de63` | 发送按钮回到最右、文本内边距改为直写 ChildLayout、0.5px 容差消除多行调高时文本频闪 |
 | `0.0.5` / `85df6299` | 发布前清理：移除反编译临时文件、脱敏本地路径、提交作者统一 |
-| `0.0.6` / `3ec4ce2c` | README 改为面向公众的客观语气，修正过时的版本/方法数/按钮位置/缩进说明（最新） |
+| `0.0.6` / `3ec4ce2c` | README 改为面向公众的客观语气，修正过时的版本/方法数/按钮位置/缩进说明 |
+| `0.0.7` / `1922f39c` | 许可证换成 PolyForm Noncommercial 1.0.0（CC BY-NC-SA 不适合软件），README 增加许可证章节（最新） |
 
-最新：版本 `0.0.6`，`build/SimpleTranslation.dll`，113,152 字节，
-SHA256 `3ec4ce2cc07d278581a9870d872daa5b37dddb0d528b748993d2741c1902b040`。
+最新：版本 `0.0.7`，`build/SimpleTranslation.dll`，113,152 字节，
+SHA256 `1922f39c9c85da0225cca8f79fdeecdad2516d5f9ea99a7882c656da99f9f767`。
 
 ---
 

@@ -256,7 +256,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.0.6 loaded.
+   SimpleTranslation 0.0.7 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
@@ -284,3 +284,14 @@ ResponsePath = "data.translations.0.text"
 如果 patch 未生效，日志会输出 `SimpleTranslation: Harmony patch failed:` 加完整堆栈，
 请在 issue 中附上该段日志。
 
+---
+
+## 9. 许可证
+
+本项目使用 [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)，
+`Required Notice: Copyright (c) 2026 Spruce-Leaves`（见 `LICENSE`）。
+
+- 允许：个人使用、研究、教学、非营利机构使用，以及修改和再分发（需保留许可证文本与 Required Notice）。
+- 禁止：任何商业用途（包括收费整合包、收费服务器、以盈利为目的的产品）；商业授权需单独联系作者。
+
+第三方依赖遵循各自许可证：BepInEx 5（LGPL-2.1）、HarmonyX（MIT）。
