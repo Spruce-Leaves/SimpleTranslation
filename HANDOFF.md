@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 用途：新会话接手本插件时的完整上下文。基于本仓库实际代码、实机日志和反编译结果整理。
-> 最后更新：2025-12-09，版本 `0.0.2`，构建 `4c9362ae`（113,152 字节）。
+> 最后更新：2025-12-09，版本 `0.0.3`，构建 `59e80902`（113,152 字节）。
 
 ---
 
@@ -23,7 +23,7 @@ SimplePlanes 2（BepInEx 5 / Harmony）聊天栏实时翻译插件，支持覆�
   `SimpleTranslation.csproj` 的 `<Version>`。
 - 每次版本更新都必须 `git commit` 一次，提交信息用一句话简述本次更改；
   提交前先 `./build.sh` 并确认 `build/SimpleTranslation.dll` 已更新。
-- 当前版本：**0.0.2**（对应构建 `4c9362ae`）。
+- 当前版本：**0.0.3**（对应构建 `59e80902`）。
 
 ---
 
@@ -284,6 +284,7 @@ SimpleTranslation/
     145 —— 每帧改 ChildLayout 的 offset 就每帧触发 TMP 重排。现在 `DetachRectStyle` 连
     `padding*` 一起删掉；发送按钮也 `DetachRectStyle`，避免样式把 anchor 拉回 MiddleRight
     引发每帧 relayout。`SetHeightStyle`/`EnsureInputPadding` 都只在值真的不同时才写。
+    删除样式属性时还要 `Styled.Remove(widget)`，否则缓存会以为尺寸已经写过而不再写回。
 
 ---
 
@@ -340,10 +341,11 @@ SimpleTranslation/
 | `a6be03ab` | 修复拖动闪烁（宽度/高度职责分离）、拉高再缩回文本错位、缩进多一格 |
 | `c54bf547` | 系统消息不缩进、隐藏灰条配置、输入文本垂直对齐/宽高变化重建 |
 | `0.0.1` / `faa6ab61` | 语言面板完整汉化、按钮固定顶部、文本避开按钮、输入框圆角固定、版本号规则 |
-| `0.0.2` / `4c9362ae` | 删除 `chat-input` 样式里的 padding/anchor，消除每帧布局重建导致的输入/反向翻译卡顿（最新） |
+| `0.0.2` / `4c9362ae` | 删除 `chat-input` 样式里的 padding/anchor，消除每帧布局重建导致的输入/反向翻译卡顿 |
+| `0.0.3` / `59e80902` | `DetachRectStyle` 连同尺寸缓存一起清理，避免删掉样式后不再写回正确尺寸（最新） |
 
-最新：版本 `0.0.2`，`build/SimpleTranslation.dll`，113,152 字节，
-SHA256 `4c9362ae3647fbdb6d1dc6586aeb1291cade60ce4386c287eace82ba67469d1e`。
+最新：版本 `0.0.3`，`build/SimpleTranslation.dll`，113,152 字节，
+SHA256 `59e80902e551237ec1b4d2070902e694e554b0b4ddd23b512dab5d46000c03e2`。
 
 ---
 

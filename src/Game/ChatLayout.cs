@@ -67,6 +67,10 @@ namespace SimpleTranslation
             {
                 attributes.Remove(RectAttributes[i]);
             }
+
+            // Forget the cached "already written" sizes: the attributes were
+            // just removed, so the next write must re-create them.
+            Styled.Remove(widget);
         }
 
         private static PropertyInfo StyleProperty;
