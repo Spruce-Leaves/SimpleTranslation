@@ -1,6 +1,9 @@
-bin/
+﻿bin/
 obj/
 *.user
 *.pdb
 *.deps.json
 install.*
+*.log
+*.cfg
+*.bak

@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 用途：新会话接手本插件时的完整上下文。基于本仓库实际代码、实机日志和反编译结果整理。
-> 最后更新：2025-12-09，版本 `0.0.4`，构建 `0d32de63`（113,152 字节）。
+> 最后更新：2025-12-09，版本 `0.0.5`，构建 `85df6299`（113,152 字节）。
 
 ---
 
@@ -23,7 +23,7 @@ SimplePlanes 2（BepInEx 5 / Harmony）聊天栏实时翻译插件，支持覆�
   `SimpleTranslation.csproj` 的 `<Version>`。
 - 每次版本更新都必须 `git commit` 一次，提交信息用一句话简述本次更改；
   提交前先 `./build.sh` 并确认 `build/SimpleTranslation.dll` 已更新。
-- 当前版本：**0.0.4**（对应构建 `0d32de63`）。
+- 当前版本：**0.0.5**（对应构建 `85df6299`）。
 
 ---
 
@@ -37,7 +37,7 @@ SimplePlanes 2（BepInEx 5 / Harmony）聊天栏实时翻译插件，支持覆�
 | 进程 | `SimplePlanes 2.exe` |
 | 开发副本（编译引用） | `<开发副本>/SimplePlanes 2` |
 | **实机游戏目录** | `<Steam>/steamapps/common/SimplePlanes 2` |
-| 实机日志（硬链接） | `BepInEx/LogOutput.log`（与实机 `BepInEx/LogOutput.log` 同一 inode） |
+| 实机日志（硬链接） | `BepInEx/LogOutput.log` |
 
 > 重要：插件必须装到**实机 Steam 目录**的 `BepInEx/plugins/SimpleTranslation/`。
 > 装到 `<开发副本>` 不会生效（实机日志里根本不会出现 `Loading [SimpleTranslation]`）。
@@ -136,7 +136,7 @@ SimpleTranslation/
 | `InputWidget.Input` | `DraggableInputField`（TMP_InputField 子类），有 `lineType` / `verticalScrollbar` |
 | `InputWidget.Padding` | `RectOffset`，输入文本内边距 |
 
-### 2.4 原版按键（Rewired 注入，参考 `其他插件 NativeInputActions.cs`）
+### 2.4 原版按键（Rewired 注入，参考其他插件的 `NativeInputActions.cs`）
 
 - patch `Rewired.InputManager_Base.Awake` 的 Prefix（此时 `userData` 已反序列化、mapping 未构建）；
 - `UserData.AddAction(actionCategoryId)` 前临时把 `actionIdCounter` 设成固定 id；
@@ -315,7 +315,7 @@ SimpleTranslation/
 
 ## 7. 调试
 
-- 实机日志：`BepInEx/LogOutput.log`（硬链接，直接读）。
+- 实机日志：`BepInEx/LogOutput.log`。
 - 统一前缀：`SimpleTranslation:`、`[NativeInput]`、`[Debug]`、`language menu:`、
   `input resize:`、`lang btn:`、`translate failed:`。
 - `LogRequests = true` 才输出 `[Debug]` 和 `[原文] => [译文]`。
@@ -348,10 +348,11 @@ SimpleTranslation/
 | `0.0.1` / `faa6ab61` | 语言面板完整汉化、按钮固定顶部、文本避开按钮、输入框圆角固定、版本号规则 |
 | `0.0.2` / `4c9362ae` | 删除 `chat-input` 样式里的 padding/anchor，消除每帧布局重建导致的输入/反向翻译卡顿 |
 | `0.0.3` / `59e80902` | `DetachRectStyle` 连同尺寸缓存一起清理，避免删掉样式后不再写回正确尺寸 |
-| `0.0.4` / `0d32de63` | 发送按钮回到最右、文本内边距改为直写 ChildLayout、0.5px 容差消除多行调高时文本频闪（最新） |
+| `0.0.4` / `0d32de63` | 发送按钮回到最右、文本内边距改为直写 ChildLayout、0.5px 容差消除多行调高时文本频闪 |
+| `0.0.5` / `85df6299` | 发布前清理：移除反编译临时文件、脱敏本地路径、提交作者统一（最新） |
 
-最新：版本 `0.0.4`，`build/SimpleTranslation.dll`，113,152 字节，
-SHA256 `0d32de63df204d9ad61344ab76bde6f4dcd92364ee6737f7a6f8d490b7ff409f`。
+最新：版本 `0.0.5`，`build/SimpleTranslation.dll`，113,152 字节，
+SHA256 `85df6299fb319cf448e12a2facad0a1f6b8c29fedfd37f9a30868b8f792b57cf`。
 
 ---
 
