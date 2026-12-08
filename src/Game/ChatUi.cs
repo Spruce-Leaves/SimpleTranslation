@@ -18,6 +18,14 @@ namespace SimpleTranslation
         private static MultiplayerChatScript _script;
         private static TextMeshProUGUI _label;
         private static Scrollbar _inputScrollbar;
+        private static RectTransform _langButtonRect;
+        private static RectTransform _sendButtonRect;
+
+        /// <summary>Right inset that keeps the text clear of both buttons.</summary>
+        internal const int DesiredRightPadding = 145;
+
+        /// <summary>Distance from the input row's top edge to each button centre.</summary>
+        private const float ButtonTopOffset = -24f;
 
         public static Scrollbar GetInputScrollbar()
         {
@@ -97,6 +105,77 @@ namespace SimpleTranslation
         }
 
         /// <summary>
+        /// Keeps the language and send buttons pinned to the top edge of the
+        /// input row. Style refreshes re-apply their MiddleRight anchor, so the
+        /// position is re-asserted every frame.
+        /// </summary>
+        public static void EnsureFloatingButtons()
+        {
+            EnsurePinned(_langButtonRect);
+            EnsurePinned(_sendButtonRect);
+        }
+
+        private static void EnsurePinned(RectTransform rect)
+        {
+            if (rect == null)
+            {
+                return;
+            }
+
+            var anchor = new Vector2(1f, 1f);
+            if (Vector2.Distance(rect.anchorMin, anchor) > 0.001f)
+            {
+                rect.anchorMin = anchor;
+            }
+
+            if (Vector2.Distance(rect.anchorMax, anchor) > 0.001f)
+            {
+                rect.anchorMax = anchor;
+            }
+
+            var pivot = new Vector2(1f, 0.5f);
+            if (Vector2.Distance(rect.pivot, pivot) > 0.001f)
+            {
+                rect.pivot = pivot;
+            }
+
+            var pos = rect.anchoredPosition;
+            if (Mathf.Abs(pos.y - ButtonTopOffset) > 0.1f)
+            {
+                rect.anchoredPosition = new Vector2(pos.x, ButtonTopOffset);
+            }
+        }
+
+        private static void PinToTop(RectTransform rect, float x)
+        {
+            rect.anchorMin = new Vector2(1f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(1f, 0.5f);
+            rect.anchoredPosition = new Vector2(x, ButtonTopOffset);
+        }
+
+        /// <summary>
+        /// Restores the widened right padding if a style refresh reset it,
+        /// so the input text never runs under the two buttons.
+        /// </summary>
+        public static void EnsureInputPadding(InputWidget input)
+        {
+            if (input == null)
+            {
+                return;
+            }
+
+            var padding = input.Padding;
+            if (padding == null || padding.right == DesiredRightPadding)
+            {
+                return;
+            }
+
+            input.Padding = new RectOffset(
+                padding.left, DesiredRightPadding, padding.top, padding.bottom);
+        }
+
+        /// <summary>
         /// The input row grows downward when the player drags it taller. Its
         /// background is a plain Image (Simple), so the rounded corners scale
         /// with the height and turn the row into a pill. Switch it to Sliced
@@ -120,6 +199,17 @@ namespace SimpleTranslation
             if (sprite != null && border != Vector4.zero)
             {
                 background.type = Image.Type.Sliced;
+
+                // Sliced border defaults to the raw sprite pixels (128 here).
+                // When the row is shorter than the border, Unity compresses it
+                // and the corner radius grows with the row; scaling the border
+                // to the one-line radius keeps the corners constant.
+                var radius = Mathf.Min(12f, Mathf.Min(border.x, border.y));
+                if (radius > 0.5f)
+                {
+                    background.pixelsPerUnitMultiplier =
+                        Mathf.Max(1f, border.x / radius);
+                }
             }
         }
 
@@ -217,29 +307,33 @@ namespace SimpleTranslation
             if (inputWidget != null && inputWidget.Padding != null)
             {
                 var p = inputWidget.Padding;
-                inputWidget.Padding = new RectOffset(p.left, 100, p.top, p.bottom);
+                inputWidget.Padding = new RectOffset(p.left, DesiredRightPadding, p.top, p.bottom);
             }
 
             // Make room: move the send button left, language button goes at the
-            // far right of the input row.
+            // far right of the input row. Both are pinned to the row's top edge
+            // so growing the row taller does not drag them down.
             var sendButtons = inputPanel.FindWidgetsByClass("btn-flight");
             if (sendButtons != null && sendButtons.Count > 0 && sendButtons[0] != null &&
                 sendButtons[0].Rect != null)
             {
                 var sendRect = sendButtons[0].Rect;
-                sendRect.anchoredPosition = new Vector2(
-                    Mathf.Min(sendRect.anchoredPosition.x, -95f),
-                    sendRect.anchoredPosition.y);
+                var sendX = Mathf.Min(sendRect.anchoredPosition.x, -95f);
+                PinToTop(sendRect, sendX);
+                _sendButtonRect = sendRect;
             }
 
             var go = new GameObject(ButtonName);
             var rect = go.AddComponent<RectTransform>();
             rect.SetParent(inputPanel.Rect, false);
-            rect.anchorMin = new Vector2(1f, 0.5f);
-            rect.anchorMax = new Vector2(1f, 0.5f);
+            // Top-right anchor: the button keeps its distance from the top of
+            // the input row when the row grows downward.
+            rect.anchorMin = new Vector2(1f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
             rect.pivot = new Vector2(1f, 0.5f);
             rect.sizeDelta = new Vector2(40f, 40f);
-            rect.anchoredPosition = new Vector2(-48f, 0f);
+            rect.anchoredPosition = new Vector2(-48f, ButtonTopOffset);
+            _langButtonRect = rect;
 
             CacheCanvas(rect.GetComponentInParent<Canvas>());
 

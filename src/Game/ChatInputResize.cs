@@ -443,6 +443,8 @@ namespace SimpleTranslation
                 // a style refresh re-applies the same value instead of the
                 // flight-input default (which produced a negative sizeDelta).
                 ChatLayout.SetHeightStyle(_input, inputHeight);
+                ChatUi.EnsureFloatingButtons();
+                ChatUi.EnsureInputPadding(_input);
                 var stretched = ChatLayout.EnforceStretch(_input);
                 var inputField = _input.Input;
                 if (inputField != null)

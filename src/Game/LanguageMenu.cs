@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using System.Xml.Linq;
@@ -22,6 +23,26 @@ namespace SimpleTranslation
         {
             "en-US", "zh-CN", "zh-TW", "ja", "ko", "ru",
             "fr", "de", "es", "pt", "it", "tr", "ar", "hi",
+        };
+
+        /// <summary>Chinese labels shown next to the language identifiers.</summary>
+        private static readonly Dictionary<string, string> Captions =
+            new Dictionary<string, string>
+        {
+            { "en-US", "美式英语" },
+            { "zh-CN", "简体中文" },
+            { "zh-TW", "繁体中文" },
+            { "ja", "日语" },
+            { "ko", "韩语" },
+            { "ru", "俄语" },
+            { "fr", "法语" },
+            { "de", "德语" },
+            { "es", "西班牙语" },
+            { "pt", "葡萄牙语" },
+            { "it", "意大利语" },
+            { "tr", "土耳其语" },
+            { "ar", "阿拉伯语" },
+            { "hi", "印地语" },
         };
 
         private static readonly Handler Callbacks = new Handler();
@@ -268,12 +289,19 @@ namespace SimpleTranslation
             switch (id)
             {
                 case "apply-custom":
-                    return "Apply custom";
+                    return "应用自定义";
                 case "close-menu":
-                    return "Close";
-                default:
-                    return string.IsNullOrEmpty(id) ? null : id;
+                    return "关闭";
             }
+
+            if (string.IsNullOrEmpty(id))
+            {
+                return null;
+            }
+
+            return Captions.TryGetValue(id, out var name)
+                ? id + "(" + name + ")"
+                : id;
         }
 
         private static string BuildXml(Vector2 screenPosition, bool twoColumns)
@@ -296,7 +324,7 @@ namespace SimpleTranslation
                 .Append("\" width=\"340\" sizeFitter=\"Vertical\">");
             builder.Append("<Image color=\"#000000D0\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
             builder.Append("<VerticalLayout id=\"lang-list\" spacing=\"2\" padding=\"8\" anchor=\"TopStretch\" sizeFitter=\"Vertical\">");
-            builder.Append("<Text text=\"Reverse target language\" fontSize=\"18\" alignment=\"Center\" />");
+            builder.Append("<Text text=\"反向翻译目标语言\" fontSize=\"18\" alignment=\"Center\" />");
             if (twoColumns)
             {
                 // Two columns inside the same 340px panel: 158px cells +
