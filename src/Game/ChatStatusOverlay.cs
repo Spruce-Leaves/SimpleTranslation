@@ -29,11 +29,20 @@ namespace SimpleTranslation
         private sealed class RowState
         {
             public bool Pending;
+            public float PendingSince;
             public string Error;
             public ChatTranslationMode Mode;
             public float LastWidth = float.NaN;
             public readonly List<Widget> Rows = new List<Widget>();
         }
+
+        /// <summary>
+        /// A queued translation that never reports back (provider thread died,
+        /// request dropped) would leave the row pending forever: the failure
+        /// line is gone, so nothing is clickable any more. After this many
+        /// seconds the row falls back to a failure state and can be retried.
+        /// </summary>
+        private const float PendingTimeoutSeconds = 30f;
 
         private static readonly Dictionary<string, RowState> States =
             new Dictionary<string, RowState>();
@@ -72,6 +81,7 @@ namespace SimpleTranslation
 
             var state = GetState(original);
             state.Pending = true;
+            state.PendingSince = Time.unscaledTime;
             state.Error = null;
         }
 
@@ -131,8 +141,26 @@ namespace SimpleTranslation
 
             var state = GetState(original);
             state.Pending = true;
+            state.PendingSince = Time.unscaledTime;
             state.Error = null;
-            service.Enqueue(original);
+
+            var queued = service.Enqueue(original);
+            SimpleTranslationPlugin.DebugLog(
+                "status overlay: retry '" + original + "' queued=" + queued);
+
+            if (!queued && service.TryGet(original, out var cached) &&
+                !string.IsNullOrWhiteSpace(cached))
+            {
+                // The text is already translated (cache hit): show it right
+                // away instead of leaving the row pending forever.
+                ChatRowRegistry.OnTranslation(original, cached);
+                return;
+            }
+
+            // Repaint now: the "x error" line must disappear when the click is
+            // accepted, otherwise the row still looks failed while pending and
+            // the user keeps clicking a state that ignores clicks.
+            ChatRowRegistry.ApplyOriginal(original);
         }
 
         /// <summary>
@@ -152,10 +180,25 @@ namespace SimpleTranslation
                 _modeKnown = true;
             }
 
+            var stuck = false;
             var widthChanged = false;
             foreach (var pair in States)
             {
                 var state = pair.Value;
+                if (state.Pending &&
+                    Time.unscaledTime - state.PendingSince > PendingTimeoutSeconds)
+                {
+                    // No result ever came back; fall back to a retryable
+                    // failure instead of staying pending forever.
+                    state.Pending = false;
+                    state.Error = "translation timed out";
+                    state.Mode = mode;
+                    state.LastWidth = float.NaN;
+                    stuck = true;
+                    SimpleTranslationPlugin.DebugLog(
+                        "status overlay: pending timed out '" + pair.Key + "'");
+                }
+
                 if (state.Pending || string.IsNullOrEmpty(state.Error))
                 {
                     continue;
@@ -184,7 +227,7 @@ namespace SimpleTranslation
                 }
             }
 
-            if (modeChanged)
+            if (modeChanged || stuck)
             {
                 _applyPending = false;
                 ChatRowRegistry.ApplyAll();
@@ -206,8 +249,13 @@ namespace SimpleTranslation
         /// <summary>
         /// Polls the mouse instead of relying on EventSystem handlers: the row's
         /// TMP text also raycasts and the UGUI buttons were skipped or delayed,
-        /// which is why retry needed an ever growing number of clicks. A raw hit
-        /// test on the row rect is deterministic.
+        /// which is why retry needed an ever growing number of clicks.
+        ///
+        /// The hit test walks the actual chat rows (newest first) and reads the
+        /// message that row currently displays, instead of walking the global
+        /// failure states. A reused chat row used to stay registered with its
+        /// old message, so earlier states swallowed every click on it and the
+        /// click count grew with each retry.
         /// </summary>
         private static void HandleClicks()
         {
@@ -228,38 +276,25 @@ namespace SimpleTranslation
                     camera = canvas.worldCamera;
                 }
 
-                foreach (var pair in States)
+                var row = ChatRowRegistry.HitTestRow(mouse, camera);
+                if (row == null || string.IsNullOrEmpty(row.Original))
                 {
-                    var state = pair.Value;
-                    if (state.Pending || string.IsNullOrEmpty(state.Error))
-                    {
-                        continue;
-                    }
+                    return;
+                }
 
-                    for (var i = 0; i < state.Rows.Count; i++)
-                    {
-                        var row = state.Rows[i];
-                        if (row == null || row.Rect == null)
-                        {
-                            continue;
-                        }
+                var error = GetError(row.Original);
+                if (string.IsNullOrEmpty(error))
+                {
+                    return;
+                }
 
-                        if (!RectTransformUtility.RectangleContainsScreenPoint(row.Rect, mouse, camera))
-                        {
-                            continue;
-                        }
-
-                        if (left)
-                        {
-                            Retry(pair.Key);
-                        }
-                        else
-                        {
-                            CopyError(state.Error);
-                        }
-
-                        return;
-                    }
+                if (left)
+                {
+                    Retry(row.Original);
+                }
+                else
+                {
+                    CopyError(error);
                 }
             }
             catch (Exception ex)

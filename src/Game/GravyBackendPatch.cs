@@ -115,6 +115,23 @@ namespace SimpleTranslation
                     BindingFlags.Static | BindingFlags.NonPublic);
                 _harmony.Patch(addEntry, prefix: new HarmonyMethod(prefix));
 
+                // Diagnostics for the "first open of the tab freezes" report:
+                // GravyMenu builds one widget per ConfigEntry in a single frame.
+                var buildMethod = AccessTools.Method(_configTabType, "Build");
+                if (buildMethod != null)
+                {
+                    var buildPrefix = typeof(GravyBackendPatch).GetMethod(
+                        nameof(BuildPrefix),
+                        BindingFlags.Static | BindingFlags.NonPublic);
+                    var buildPostfix = typeof(GravyBackendPatch).GetMethod(
+                        nameof(BuildPostfix),
+                        BindingFlags.Static | BindingFlags.NonPublic);
+                    _harmony.Patch(
+                        buildMethod,
+                        prefix: new HarmonyMethod(buildPrefix),
+                        postfix: new HarmonyMethod(buildPostfix));
+                }
+
                 SimpleTranslationPlugin.Log?.LogInfo(
                     "SimpleTranslation: patched GravyMenu.ConfigTab.AddEntry (provider dropdown, "
                     + watch.ElapsedMilliseconds + "ms).");
@@ -125,6 +142,34 @@ namespace SimpleTranslation
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "backend picker: install failed: " + ex.Message);
                 return false;
+            }
+        }
+
+        private static Stopwatch _buildWatch;
+
+        /// <summary>
+        /// GravyMenu's ConfigTab.Build creates every row of the tab in one
+        /// frame, so its duration is the cold-load freeze the user sees.
+        /// </summary>
+        private static void BuildPrefix()
+        {
+            _buildWatch = Stopwatch.StartNew();
+        }
+
+        private static void BuildPostfix()
+        {
+            var watch = _buildWatch;
+            _buildWatch = null;
+            if (watch == null)
+            {
+                return;
+            }
+
+            var ms = watch.ElapsedMilliseconds;
+            if (ms >= 250)
+            {
+                SimpleTranslationPlugin.Log?.LogInfo(
+                    "SimpleTranslation: gravy page build took " + ms + "ms");
             }
         }
 

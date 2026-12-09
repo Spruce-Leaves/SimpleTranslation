@@ -4,6 +4,7 @@ using System.Reflection;
 using Assets.Scripts.Flight.UI;
 using HarmonyLib;
 using Jundroo.Juicy.Widgets;
+using UnityEngine;
 
 namespace SimpleTranslation
 {
@@ -77,6 +78,21 @@ namespace SimpleTranslation
             if (script == null || message == null || row == null)
             {
                 return;
+            }
+
+            // A chat row can be recycled by the chat box for a later message.
+            // Drop the stale association first: otherwise the old message keeps
+            // claiming the widget and its failure state answers every click on
+            // the new row (retry then looks like it needs more clicks each time).
+            for (var i = 0; i < Rows.Count; i++)
+            {
+                var stale = Rows[i];
+                if (ReferenceEquals(stale.Row, row) &&
+                    !ReferenceEquals(stale.Message, message))
+                {
+                    stale.Row = null;
+                    stale.Text = null;
+                }
             }
 
             for (var i = 0; i < Rows.Count; i++)
@@ -183,6 +199,71 @@ namespace SimpleTranslation
                 }
 
                 Apply(row);
+            }
+        }
+
+        /// <summary>
+        /// The newest chat row whose rect contains the screen point, or null.
+        /// Reads the message currently bound to the row instead of the global
+        /// failure states, so a recycled row never answers with a previous
+        /// message and a stale state can no longer swallow the click.
+        /// </summary>
+        public static ChatRow HitTestRow(Vector2 screenPoint, Camera camera)
+        {
+            for (var i = Rows.Count - 1; i >= 0; i--)
+            {
+                var row = Rows[i];
+                if (row.Row == null || row.Row.Rect == null)
+                {
+                    continue;
+                }
+
+                var rect = row.Row.Rect;
+                if (rect.gameObject == null || !rect.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                // Zero-sized rows are still being laid out; the hit test would
+                // match a stale rect.
+                if (rect.rect.width <= 1f || rect.rect.height <= 1f)
+                {
+                    continue;
+                }
+
+                if (RectTransformUtility.RectangleContainsScreenPoint(rect, screenPoint, camera))
+                {
+                    return row;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Repaints every row of a message without its failure line. Used when a
+        /// retry is accepted so the click has immediate visible feedback.
+        /// </summary>
+        public static void ApplyOriginal(string original)
+        {
+            if (string.IsNullOrEmpty(original))
+            {
+                return;
+            }
+
+            for (var i = Rows.Count - 1; i >= 0; i--)
+            {
+                var row = Rows[i];
+                if (row.Row == null || row.Text == null)
+                {
+                    Rows.RemoveAt(i);
+                    continue;
+                }
+
+                if (Matches(row.Message, original))
+                {
+                    Apply(row);
+                }
             }
         }
 
@@ -350,9 +431,10 @@ namespace SimpleTranslation
                 return false;
             }
 
-            return string.Equals(messageText, original, StringComparison.Ordinal) ||
-                   messageText.StartsWith(original, StringComparison.Ordinal) ||
-                   original.StartsWith(messageText, StringComparison.Ordinal);
+            // Exact match only. Prefix matching used to repaint a neighbour row
+            // whose text merely started with the failed message, which moved
+            // failure lines between rows and made the state undebuggable.
+            return string.Equals(messageText, original, StringComparison.Ordinal);
         }
     }
 }

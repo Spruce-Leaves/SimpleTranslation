@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.2.4**，构建 `db5b9068`（143,872 字节）。
+> 最新：版本 **0.2.5**，构建 `6c844f17`（146,944 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -129,8 +129,8 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   `TranslationResult(Error=…)`；`Enqueue` 返回是否真的入队（缓存/in-flight 时 false）。
 - **状态提示**：聊天行翻译中无图标；失败时「× 报错」直接写进行 RichText——双语在译文行
   （与译文同缩进）、覆写在 `名字> ` 之后、气泡在译文气泡（tooltip）里。字号/行高/位置与
-  普通消息完全一致，按实时行宽截断；左键重试，右键复制完整错误。反向翻译在 EN 按钮上
-  叠加 100%→10% 渐隐蓝环，失败变纯红环，再按 F7 重试。
+  普通消息完全一致，按实时行宽截断；**左键重试**（按行命中，见坑 19）、右键复制完整错误。
+  反向翻译在 EN 按钮上叠加 100%→10% 渐隐蓝环，失败变纯红环，再按 F7 重试。
 - **反向翻译**：输入框文本 → F7 → `ReverseTargetLanguage`（默认 en-US）→ 写回；结果不写缓存，
   成功后清 in-flight 以便再次触发。
 - **7 后端**：OpenAI 兼容 / Google / DeepL / 百度 / 腾讯 / MyMemory（免密钥）/ 自定义 HTTP；
@@ -240,20 +240,36 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     选中后 `GravyPanelScript.Rebuild()`。GravyMenu 未加载时每 2 秒重试、15 次后放弃（保留原
     Spinner）。`Translation/BackendPicker=false` 可整体回退到 Spinner；日志
     `backend picker row took Xms` / `patched ... (Xms)` 用来核对耗时。
-19. **失败提示位置**：独立 TMP 标签永远对不齐聊天文本（字号/行高/缩进都不同）→ 把
-    「× 错误」直接拼进行的 RichText：双语拼在译文行（与 `IndentAndWrap` 同款缩进）、
+19. **失败提示位置 + 重试点击**：独立 TMP 标签永远对不齐聊天文本（字号/行高/缩进都不同）→
+    把「× 错误」直接拼进行的 RichText：双语拼在译文行（与 `IndentAndWrap` 同款缩进）、
     覆写拼在 `名字> ` 之后（format 已带名字）、气泡放 tooltip。截断用 TMP
     `GetPreferredValues` 二分到当前行宽；聊天栏拖宽后延迟 0.25s `ApplyAll` 重算。
-    点击**不走 EventSystem**：行的 TMP 文本也吃 raycast，UGUI 的 Button 会被跳过/延迟，表现
-    就是「点一两次能重试、之后要越点越多」。改为在 `ChatStatusOverlay.Tick` 里轮询
-    `Input.GetMouseButtonDown` + `RectTransformUtility.RectangleContainsScreenPoint(row.Rect)`
-    命中失败行 → 左键 `Retry`、右键复制。气泡模式 `Apply` 也要重写行 RichText（原文），
-    否则从其它模式切过来会残留错误行。右键仍会同时触发游戏自己的「切换鼠标控制」
-    （Rewired 直接读设备，拦不住），但复制一定执行。
+    点击**不走 EventSystem**：行的 TMP 文本也吃 raycast，UGUI 的 Button 会被跳过/延迟。
+    但只改成 `Input.GetMouseButtonDown` 轮询还不够（0.2.3 仍报「越点越多直到失效」）：
+    旧实现遍历全局 `States` 找命中的行，而 `States` 以原文为 key、成员是 Widget 引用；
+    聊天行被复用时旧 state 仍指向同一个 Widget，遍历顺序固定 → 点击先被旧 state 吃掉，
+    重试的是旧消息，于是每重试一次要多点几下，旧 state 堆满后彻底失效。0.2.5 起：
+    - `ChatRowRegistry.HitTestRow` 从真实行列表（新→旧）命中矩形，读**该行当前**的
+      `Original`，行复用后不会回答旧消息；`Add` 先把指向同一 Widget 的旧条目解绑；
+    - `Matches` 只做**精确**匹配（原来的 `StartsWith` 双向匹配会把错误行写到相邻消息）；
+    - `Retry` 立即 `ApplyOriginal` 清掉「× 错误」给点击反馈；`Enqueue` 返回 false 且缓存
+      有译文时直接回填，否则保留 pending；
+    - 卡住的 pending 30s 后回落为 `translation timed out` 失败行，可再次左键重试。
+    气泡模式 `Apply` 也要重写行 RichText（原文），否则从其它模式切过来会残留错误行。
+    右键仍会同时触发游戏自己的「切换鼠标控制」（Rewired 直接读设备，拦不住），但复制一定执行。
+20. **GravyMenu 冷加载 12s**：`ConfigTab.Build` 在打开 tab 的那一帧把该 tab 的所有
+    ConfigEntry 一次性建成 Juicy 控件；本插件 50 项 ≈ 十几秒（GravyMenuFork 实测：40 项
+    已多秒、战雷式UI 155 项十几秒）。**与下拉框无关**——下拉只替换 1 行。
+    修法：`PluginConfig` 默认给高级项打 `gravy:hidden`（GravyMenu 的 Build 在建 section
+    header 之前就跳过），页面只建 15/50 行，各后端密钥/端点改从 F8 窗口编辑；
+    `General/ShowAdvanced=true`（F8 窗口可切，重启生效）恢复全部。启动日志
+    `GravyMenu page will build 15/50 entries (ShowAdvanced=False)` 可核对。
+    归因：`gravy page build took Xms`（patch `ConfigTab.Build`，>250ms 打印）与
+    `backend picker row took Xms`（>50ms）——前者大=整页项数，后者大=下拉行本身。
 
 ---
 
-## 6. 待实机验证（0.2.4）
+## 6. 待实机验证（0.2.5）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -266,10 +282,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
 8. GravyMenu 里「翻译后端」行是否可点击（文本行 + ▾）、点开列表能选中、选完行文字即时更新、重开菜单仍生效；
 9. 下拉是否贴在「翻译后端」行正下方（左边缘 +150）、不透明黑底、没有标题；
-   冷启动若仍卡，先关 `Translation/BackendPicker` 对比，再看日志 `backend picker row took`；
+   冷启动耗时看日志 `gravy page build took Xms` 与 `backend picker row took Xms`；
 10. 失败提示：双语在译文行（缩进/字号/行高与消息一致）、覆写在名字后、气泡在 tooltip；
-    拖宽聊天栏时截断长度跟着变；左键点失败行重试（连续重试也应每次一次就中）、右键复制
-    （游戏右键切鼠标控制会同时触发）。
+    拖宽聊天栏时截断长度跟着变；**左键点失败行：第一次点就清掉错误行、每次重试都一次命中**
+    （日志 `status overlay: retry '…' queued=true`）；右键复制（游戏右键切鼠标控制会同时触发）；
+11. GravyMenu「简单翻译」页默认应只有 15 行、冷加载 1-2s 内（日志
+    `GravyMenu page will build 15/50 entries`）；`ShowAdvanced=true`（F8 窗口切，重启生效）
+    后恢复 50 行、重新变慢属预期。
 
 ---
 
@@ -281,8 +300,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 - `LogRequests=true` 才输出 `[Debug]` 和 `[原文] => [译文]`。
 - 启动时打印 ChatPatches 的 6 个 patch 与 `[NativeInput] registered …`；GravyMenu 就绪后打印
   `patched GravyMenu.ConfigTab.AddEntry (provider dropdown, Xms)`。
-- 后端行构建超过 50ms 时打印 `backend picker row took Xms`（冷加载归因用）；右键复制成功打印
-  `error copied to clipboard`。
+- 后端行构建超过 50ms 时打印 `backend picker row took Xms`；GravyMenu 整页构建超过 250ms
+  时打印 `gravy page build took Xms`（冷加载归因：前者大=下拉行，后者大=整页项数）；
+  右键复制成功打印 `error copied to clipboard`。
 - 常见排查：没有 `Loading [SimpleTranslation]` → 装错目录；`language menu: native open failed`
   → 模板/样式/XML；`inputRect=(…height=…)` → 输入框布局；`translate failed` → 后端/代理/密钥。
 
@@ -310,19 +330,22 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.2.1` / `2cdf9fd8` | 下拉改 Text 行 + UGUI 点击层（规避 Buttons 首次 12s）、去标题、程序化不透明黑底、锚点用鼠标 y；气泡模式重置行文本 |
 | `0.2.2` / `4ba84b28` | 下拉锚点去掉半高补偿（低 125px）、点击面改行内透明 Image、`FindType` 替代 `AccessTools.TypeByName`（冷加载 12s）、新增 BackendPicker 开关与耗时日志 |
 | `0.2.3` / `c3f86372` | 下拉右移 150、点击改为原始鼠标轮询（不再依赖 EventSystem/UGUI Button） |
-| `0.2.4` / `db5b9068` | HANDOFF 补齐 GravyMenu API（2.3）、修正字节数/章节版本；仅文档，代码逻辑同 0.2.3（最新） |
+| `0.2.4` / `db5b9068` | HANDOFF 补齐 GravyMenu API（2.3）、修正字节数/章节版本；仅文档，代码逻辑同 0.2.3 |
+| `0.2.5` / `6c844f17` | 重试点击改按行命中（修「越点越多直到失效」）：行复用解绑、精确匹配、点击即时清错误、pending 30s 兜底；GravyMenu 高级项默认 `gravy:hidden`（50→15 行）修冷加载 12s，新增 `ShowAdvanced` 与 `gravy page build took` 归因日志（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，143,872 字节，
-SHA256 `db5b9068aab753dba5af767199ce4c7cf93c81d495d26719cc5a2c703261f9b1`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，146,944 字节，
+SHA256 `6c844f17377b5e50fc137fd35645d96a02f00e13ced87b63e192a7e63c7e1c97`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.2.4，重点：下拉右移 150 后的位置、左键连续重试是否稳定、冷启动卡顿（需日志 `backend picker`/`patched` 定位）；
-2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
+1. 按第 6 节实机验证 0.2.5，重点：失败行左键**连续**重试是否每次一次命中（看
+   `status overlay: retry … queued=`）；GravyMenu 页冷加载耗时（看
+   `GravyMenu page will build` + `gravy page build took`）；
+2. 若 `gravy page build took` 反而很小（<1s）但打开仍卡 12s，说明耗在 Build 之外
+   （AddEntry 之外的 GravyMenu 逻辑或其它插件的 `AccessTools.TypeByName`），下一步抓
+   完整 `LogOutput.log` 并按时间点定位；若 15 行仍慢，考虑内置 GravyMenuFork 式分页；
+3. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
-3. 冷加载 12s 若仍复现：抓 `LogOutput.log` 里 `patched ... (Xms)` / `backend picker row took Xms`，
-   并临时 `Translation/BackendPicker=false` 对比，确认是 GravyMenu 首次构建还是其它插件的
-   `AccessTools.TypeByName`；
 4. 稳定后更新 README 验证清单。
