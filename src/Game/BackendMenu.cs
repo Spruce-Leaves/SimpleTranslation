@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using Jundroo.Juicy;
 using Jundroo.Juicy.Widgets;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SimpleTranslation
 {
@@ -25,7 +26,7 @@ namespace SimpleTranslation
         // Canvas units; also used to centre the panel under the row it hangs
         // from (VerticalLayout sizes the panel itself).
         private const float PanelWidth = 300f;
-        private const float PanelHeight = 260f;
+        private const float PanelHeight = 236f;
 
         internal static readonly string[] Ids =
         {
@@ -116,6 +117,7 @@ namespace SimpleTranslation
 
                 _panel.EventHandler = Callbacks;
                 _panel.SetVisible(true);
+                AddBackground(_panel);
                 AddButtonLabels(_panel);
                 SimpleTranslationPlugin.DebugLog("backend menu: native panel opened");
             }
@@ -232,6 +234,47 @@ namespace SimpleTranslation
         }
 
         /// <summary>
+        /// Opaque black backdrop behind the list. Built as a plain UGUI Image
+        /// stretching over the panel rect: the XML `&lt;Image&gt;` element ends up
+        /// with a zero-sized rect in this layout, so the panel looked transparent.
+        /// </summary>
+        private static void AddBackground(Widget panel)
+        {
+            if (panel == null || panel.Rect == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (panel.Rect.Find("SimpleTranslationBackendBg") != null)
+                {
+                    return;
+                }
+
+                var go = new GameObject("SimpleTranslationBackendBg");
+                var rect = go.AddComponent<RectTransform>();
+                rect.SetParent(panel.Rect, false);
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = Vector2.zero;
+                rect.offsetMax = Vector2.zero;
+
+                var image = go.AddComponent<Image>();
+                image.color = Color.black;
+                image.raycastTarget = true;
+
+                // Behind the list.
+                rect.SetAsFirstSibling();
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "backend menu: background failed: " + ex);
+            }
+        }
+
+        /// <summary>
         /// TextWidget only parses TextAttributes (no anchor/width/height), and a
         /// label nested in a Button keeps a zero-sized rect. Add the TMP labels
         /// ourselves, same as the language picker.
@@ -342,11 +385,7 @@ namespace SimpleTranslation
                 .Append(Mathf.RoundToInt(offsetX)).Append(' ').Append(Mathf.RoundToInt(offsetY))
                 .Append("\" width=\"").Append(Mathf.RoundToInt(PanelWidth)).Append("\" sizeFitter=\"Vertical\">");
             // 75% opaque black (BF = 191/255).
-            // Fully stretched: without an explicit anchor the Image gets a zero
-            // rect and the panel looks transparent.
-            builder.Append("<Image color=\"#000000BF\" anchorMin=\"0 0\" anchorMax=\"1 1\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
             builder.Append("<VerticalLayout id=\"backend-list\" spacing=\"2\" padding=\"8\" anchor=\"TopStretch\" sizeFitter=\"Vertical\">");
-            builder.Append("<Text text=\"翻译后端\" fontSize=\"18\" alignment=\"Center\" />");
 
             for (var i = 0; i < Ids.Length; i++)
             {

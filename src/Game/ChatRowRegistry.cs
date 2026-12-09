@@ -240,6 +240,20 @@ namespace SimpleTranslation
 
                 if (settings.ResolveMode() == ChatTranslationMode.Bubble)
                 {
+                    // Bubble mode shows the original in the row; rewrite it so
+                    // a previous mode (or a failure line) does not stay there.
+                    var originalRich = ChatDisplay.BuildLayoutRichText(
+                        row.Script,
+                        row.Text,
+                        ChatReflection.GetPlayerName(row.Message),
+                        row.Original,
+                        ChatTranslationMode.Bubble,
+                        null);
+                    if (!string.IsNullOrEmpty(originalRich) && row.Text != null)
+                    {
+                        row.Text.RichText = originalRich;
+                    }
+
                     return;
                 }
 

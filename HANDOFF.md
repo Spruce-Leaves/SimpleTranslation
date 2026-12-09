@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.2.0**，构建 `89f70eae`（143,360 字节）。
+> 最新：版本 **0.2.1**，构建 `2cdf9fd8`（143,360 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -147,9 +147,10 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 - **字体**：检测已有中文 TMP fallback，否则从系统字体创建动态 `TMP_FontAsset`。
 - **配置**：GravyMenu「简单翻译」页（`GravyMenuTab`），全部配置带 `gravy:section/label`。
 - **后端选择**：GravyMenu 的 `Translation/Provider` 不再用 Spinner 循环，`GravyBackendPatch`
-  反射 patch `ConfigTab.AddEntry` 把该行换成「翻译后端：xxx ▾」按钮，点击打开原生面板
-  `BackendMenu`（7 个后端、当前项高亮、IMGUI 兜底）；列表贴在按钮行下方左侧（75% 黑底、
-  背景 Image 拉伸铺底），选中后写配置并重建菜单。
+  反射 patch `ConfigTab.AddEntry`，用 `MenuBuilder.Text` 画一行「翻译后端　xxx ▾」并在其上
+  叠 UGUI 点击层（**不用 `Buttons`**：它首次调用会触发 GravyMenu 控件工厂 ≈12s），点击打开
+  原生面板 `BackendMenu`（7 个后端、无标题、当前项高亮、程序化不透明黑底、IMGUI 兜底）。
+  面板锚点 x = 该行左边缘、y = 鼠标位置；选中后写配置并重建菜单。
 
 ---
 
@@ -216,16 +217,18 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 15. **F9 冲突**：F9 是游戏隐藏 UI，改用原版按键动作。
 16. **IMGUI 无中文**：设置窗/回退菜单用英文标签；原生面板用 TMP（有中文 fallback）。
 17. **装错目录**：见第 1 节；日志 `Loading [SimpleTranslation]` 是唯一判据。
-18. **GravyMenu 的 Spinner**：`AcceptableValueList` 只渲染成 next() 按钮，7 个后端点不过来。
-    GravyMenu 是可选依赖、编译期不能引用 → 全反射 + Harmony patch `ConfigTab.AddEntry`：
-    只对本插件的 Provider 项返回 false，改画一行 `MenuBuilder.Buttons`（`List<(string, Action)>`
-    用 `Activator` 构造），点击打开 `BackendMenu`；选中后 `GravyPanelScript.Rebuild()` 刷新。
-    GravyMenu 未加载时每 2 秒重试、15 次后放弃（保留原 Spinner），类型/方法缺失也不 patch。
+18. **GravyMenu 的 Spinner / Buttons**：`AcceptableValueList` 只渲染成 next() 按钮，7 个后端
+    点不过来。GravyMenu 是可选依赖、编译期不能引用 → 全反射 + Harmony patch `ConfigTab.AddEntry`。
+    **不要用 `MenuBuilder.Buttons`**：它走 GravyMenu 的控件工厂（`CreateWidget` 建 Row+Button），
+    本版本首次调用约 **12s**——战雷式UI 战绩页同样卡 12s，冷加载一次后缓存。改用
+    `MenuBuilder.Text` 一行 + 自己叠 UGUI Button 作点击面。选中后 `GravyPanelScript.Rebuild()`。
+    GravyMenu 未加载时每 2 秒重试、15 次后放弃（保留原 Spinner）。
 19. **失败提示位置**：独立 TMP 标签永远对不齐聊天文本（字号/行高/缩进都不同）→ 把
     「× 错误」直接拼进行的 RichText：双语拼在译文行（与 `IndentAndWrap` 同款缩进）、
     覆写拼在 `名字> ` 之后（format 已带名字）、气泡放 tooltip。截断用 TMP
     `GetPreferredValues` 二分到当前行宽；聊天栏拖宽后延迟 0.25s `ApplyAll` 重算。
     点击面是行本身：`Button` 左键重试 + `ErrorClickHandler` 右键复制（`Button` 只接左键）。
+    气泡模式 `Apply` 也要重写行 RichText（原文），否则从其它模式切过来会残留错误行。
 
 ---
 
@@ -241,7 +244,7 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
 8. GravyMenu 里「翻译后端」行是否变成按钮、点开列表能选中、选完行文字即时更新、重开菜单仍生效；
-9. 下拉是否贴在「翻译后端」行正下方、左侧对齐、有 75% 黑底；
+9. 下拉是否贴在「翻译后端」行正下方、左侧对齐、不透明黑底、没有标题；冷启动打开本页面不再卡 12s；
 10. 失败提示：双语在译文行（缩进/字号/行高与消息一致）、覆写在名字后、气泡在 tooltip；
     拖宽聊天栏时截断长度跟着变；右键复制完整报错，左键重试。
 
@@ -277,16 +280,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.1.7` / `a49ac357` | 新增提交前增量密钥/隐私扫描（`.githooks` pre-commit/commit-msg），历史基线已扫 |
 | `0.1.8` / `8ab1a356` | GravyMenu 翻译后端从 Spinner 改为点击展开列表（反射 patch AddEntry） |
 | `0.1.9` / `05100106` | 失败提示按模式定位（双语译文行/覆写名字后/气泡 tooltip）、按实时宽度截断、右键复制；下拉贴行下方 + 75% 黑底 |
-| `0.2.0` / `89f70eae` | 失败提示改为写进行 RichText（与消息同字号/行高/缩进）；下拉按按钮行 rect 定位 + 背景 Image 拉伸（最新） |
+| `0.2.0` / `89f70eae` | 失败提示改为写进行 RichText（与消息同字号/行高/缩进）；下拉按按钮行 rect 定位 + 背景 Image 拉伸 |
+| `0.2.1` / `2cdf9fd8` | 下拉改 Text 行 + UGUI 点击层（规避 Buttons 首次 12s）、去标题、程序化不透明黑底、锚点用鼠标 y；气泡模式重置行文本（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，132,608 字节，
-SHA256 `89f70eaeddf80500562162fe76dc475006e1ebe59eb748066502edc2fa93ad5c`。
+SHA256 `2cdf9fd871482ebfcbec700c1b8690f37cd28dab5e713e83989496c76ecdd4e0`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.2.0，重点：失败提示三种模式的位置/字号行高/截断/右键复制、GravyMenu 下拉位置与底色；
+1. 按第 6 节实机验证 0.2.1，重点：GravyMenu 冷启动是否还卡 12s、下拉位置/黑底/无标题、气泡模式错误只在气泡；
 2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
 3. 稳定后更新 README 验证清单。

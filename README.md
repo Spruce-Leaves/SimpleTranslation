@@ -81,9 +81,9 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `Translation/ReverseTargetLanguage` | `en-US` | 反向翻译目标语言（输入框按 `F7`/自定义键） |
 | `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `baidu`/`tencent`/`mymemory` 或 OpenAI 兼容（DeepSeek） |
 
-> **选择翻译后端**：GravyMenu 的「翻译接口 → 翻译后端」是一个按钮，点击后在按钮下方
-> 展开七种后端的列表（当前项高亮、75% 黑底）；F8 回退窗口里是同一组按钮。改完立即生效，
-> 不需要重启。
+> **选择翻译后端**：GravyMenu 的「翻译接口 → 翻译后端」是一行可点击的文本（显示当前后端），
+> 点击后在下方展开七种后端的列表（当前项高亮、不透明黑底、无标题）；F8 回退窗口里是同一组
+> 按钮。改完立即生效，不需要重启。
 >
 > **Google 端点提示**：`translate.googleapis.com` 在中国大陆通常不可达，日志里会表现为
 > `request timed out` / `A task was canceled`。需要代理/镜像，或者改用百度、腾讯、

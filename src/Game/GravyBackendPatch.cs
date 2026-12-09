@@ -1,11 +1,10 @@
 ﻿using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.Reflection;
 using BepInEx.Configuration;
 using HarmonyLib;
 using Jundroo.Juicy.Widgets;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SimpleTranslation
 {
@@ -27,7 +26,7 @@ namespace SimpleTranslation
         private static Type _configTabType;
         private static Type _builderType;
         private static Type _panelType;
-        private static MethodInfo _buttonsMethod;
+        private static MethodInfo _textMethod;
         private static PropertyInfo _parentProperty;
         private static MethodInfo _rebuildMethod;
         private static RectTransform _rowRect;
@@ -91,16 +90,16 @@ namespace SimpleTranslation
                 _builderType = AccessTools.TypeByName("GravyMenu.MenuBuilder");
                 _panelType = AccessTools.TypeByName("GravyMenu.GravyPanelScript");
                 var addEntry = AccessTools.Method(_configTabType, "AddEntry");
-                _buttonsMethod = AccessTools.Method(_builderType, "Buttons");
+                _textMethod = AccessTools.Method(_builderType, "Text");
                 _parentProperty = AccessTools.Property(_builderType, "Parent");
                 _rebuildMethod = _panelType != null
                     ? AccessTools.Method(_panelType, "Rebuild", Type.EmptyTypes)
                     : null;
 
-                if (addEntry == null || _buttonsMethod == null || _parentProperty == null)
+                if (addEntry == null || _textMethod == null || _parentProperty == null)
                 {
                     SimpleTranslationPlugin.DebugLog(
-                        "backend picker: GravyMenu members missing (AddEntry/Buttons/Parent)");
+                        "backend picker: GravyMenu members missing (AddEntry/Text/Parent)");
                     return false;
                 }
 
@@ -155,11 +154,56 @@ namespace SimpleTranslation
         {
             var settings = SimpleTranslationPlugin.Settings;
             var current = settings != null ? settings.ResolveProviderId() : "openai";
-            var label = "翻译后端：" + BackendMenu.Caption(current) + " ▾";
 
-            var buttons = MakeButtonList(label, () => OpenPicker(builder));
-            _buttonsMethod.Invoke(builder, new object[] { buttons, "btn-default" });
+            // A Text row plus our own UGUI click surface, instead of
+            // MenuBuilder.Buttons: Buttons routes through GravyMenu's widget
+            // factory and the first use in a session costs ~12s on this build
+            // (the war-thunder UI page hits the same path, which is why it froze
+            // too). Text is already used by every slider/spinner, so it is warm.
+            _textMethod.Invoke(
+                builder,
+                new object[] { "翻译后端", BackendMenu.Caption(current) + "  ▾" });
+
             _rowRect = GetLastChildRect(builder);
+            AddClickSurface(_rowRect, builder);
+        }
+
+        private static void AddClickSurface(RectTransform rowRect, object builder)
+        {
+            if (rowRect == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (rowRect.Find("SimpleTranslationBackendClick") != null)
+                {
+                    return;
+                }
+
+                var go = new GameObject("SimpleTranslationBackendClick");
+                var rect = go.AddComponent<RectTransform>();
+                rect.SetParent(rowRect, false);
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = Vector2.zero;
+                rect.offsetMax = Vector2.zero;
+
+                var image = go.AddComponent<Image>();
+                image.color = new Color(1f, 1f, 1f, 0.12f);
+                image.raycastTarget = true;
+
+                var button = go.AddComponent<Button>();
+                button.targetGraphic = image;
+                button.transition = Selectable.Transition.None;
+                button.onClick.AddListener(() => OpenPicker(builder));
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog(
+                    "backend picker: click surface failed: " + ex.Message);
+            }
         }
 
         private static void OpenPicker(object builder)
@@ -172,13 +216,15 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Top-left corner (screen pixels, top-left origin) of the provider row,
-        /// so the list opens under the row like a dropdown instead of in the
-        /// middle of the screen. The row rect is captured right after
-        /// MenuBuilder.Buttons created it; the mouse position is only a fallback.
+        /// Top-left corner (screen pixels, top-left origin) of the provider row.
+        /// The horizontal edge comes from the captured row rect (aligns with the
+        /// row's left edge), while the vertical position comes from the mouse,
+        /// because the row rect can still be a frame behind the layout and used
+        /// to place the list far too low.
         /// </summary>
         private static Vector2 GetRowAnchor()
         {
+            var left = float.NaN;
             try
             {
                 var rect = _rowRect;
@@ -186,9 +232,7 @@ namespace SimpleTranslation
                 {
                     var corners = new Vector3[4];
                     rect.GetWorldCorners(corners); // 0 = bottom-left, 1 = top-left
-                    var topLeft = RectTransformUtility.WorldToScreenPoint(null, corners[1]);
-                    var bottomLeft = RectTransformUtility.WorldToScreenPoint(null, corners[0]);
-                    return new Vector2(topLeft.x, Screen.height - bottomLeft.y + 2f);
+                    left = RectTransformUtility.WorldToScreenPoint(null, corners[1]).x;
                 }
             }
             catch (Exception ex)
@@ -204,12 +248,23 @@ namespace SimpleTranslation
                     mouse.y >= 0f && mouse.y <= Screen.height &&
                     (mouse.x > 0f || mouse.y > 0f))
                 {
-                    return new Vector2(mouse.x - 12f, Screen.height - mouse.y + 8f);
+                    var top = Screen.height - mouse.y + 8f;
+                    if (float.IsNaN(left))
+                    {
+                        left = Mathf.Clamp(mouse.x - 150f, 0f, Mathf.Max(0f, Screen.width - 300f));
+                    }
+
+                    return new Vector2(left, top);
                 }
             }
             catch
             {
                 // Active Input Handling may be the new Input System only.
+            }
+
+            if (!float.IsNaN(left))
+            {
+                return new Vector2(left, Screen.height * 0.4f);
             }
 
             return new Vector2(Screen.width * 0.5f, Screen.height * 0.4f);
@@ -257,20 +312,6 @@ namespace SimpleTranslation
             {
                 return null;
             }
-        }
-
-        /// <summary>
-        /// Builds the <c>List&lt;(string, Action)&gt;</c> that MenuBuilder.Buttons
-        /// expects, without referencing the GravyMenu assembly.
-        /// </summary>
-        private static object MakeButtonList(string label, Action callback)
-        {
-            var tupleType = typeof(ValueTuple<,>).MakeGenericType(typeof(string), typeof(Action));
-            var tuple = Activator.CreateInstance(tupleType, label, callback);
-            var listType = typeof(List<>).MakeGenericType(tupleType);
-            var list = (IList)Activator.CreateInstance(listType);
-            list.Add(tuple);
-            return list;
         }
 
         /// <summary>Rebuilds the GravyMenu page so the row shows the new value.</summary>
