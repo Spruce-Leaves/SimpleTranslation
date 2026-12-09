@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Jundroo.Juicy.Widgets;
 using TMPro;
@@ -8,23 +8,26 @@ using UnityEngine.UI;
 namespace SimpleTranslation
 {
     /// <summary>
-    /// Small overlay icons that report translation progress:
-    ///   - a blue spinning ring while a chat row / reverse translation is in flight;
-    ///   - a red cross plus a one-line error for failed chat rows (click to retry);
-    ///   - a red ring on the language button when a reverse translation fails.
+    /// Overlay icons for translation state:
+    ///   - chat rows: nothing while translating; on failure a red cross plus a
+    ///     one-line error that can be clicked to retry;
+    ///   - reverse translation: a blue ring whose alpha fades from 100% to 10%
+    ///     around the circumference, so rotation is visible; failures show an
+    ///     equal-sized red ring instead.
     ///
-    /// Icons are parented to the chat row rect (or the language button rect), so
-    /// they follow scrolling, layout changes and fade with the chat panel.
+    /// Views are parented to the chat row rect / language button rect, so they
+    /// follow scrolling, layout and the panel's visibility.
     /// </summary>
     internal static class ChatStatusOverlay
     {
-        private static readonly Color Blue = new Color(0.32f, 0.66f, 1f, 0.95f);
+        private static readonly Color Blue = new Color(0.32f, 0.66f, 1f, 1f);
         private static readonly Color Red = new Color(1f, 0.36f, 0.36f, 0.95f);
 
         private sealed class RowState
         {
             public bool Pending;
             public string Error;
+            public readonly List<Widget> Rows = new List<Widget>();
             public readonly List<RowView> Views = new List<RowView>();
         }
 
@@ -45,9 +48,10 @@ namespace SimpleTranslation
         private static StatusSpinner _reverseSpinner;
 
         private static Sprite _ringSprite;
+        private static Sprite _tailRingSprite;
         private static Sprite _crossSprite;
 
-        /// <summary>Marks a message as queued for translation.</summary>
+        /// <summary>Marks a message as queued for translation (no icon shown).</summary>
         public static void SetPending(string original)
         {
             if (string.IsNullOrEmpty(original))
@@ -58,7 +62,7 @@ namespace SimpleTranslation
             var state = GetState(original);
             state.Pending = true;
             state.Error = null;
-            Refresh(state);
+            DestroyViews(state);
         }
 
         /// <summary>Called when a chat row widget has been created.</summary>
@@ -69,16 +73,19 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (!States.TryGetValue(original, out var state))
+            var state = GetState(original);
+            if (!state.Rows.Contains(row))
             {
-                return;
+                state.Rows.Add(row);
             }
 
-            CreateView(row, original);
-            Refresh(state);
+            if (!state.Pending && !string.IsNullOrEmpty(state.Error))
+            {
+                CreateFailureView(row, original, state);
+            }
         }
 
-        /// <summary>Translation finished: remove the spinner/failure view.</summary>
+        /// <summary>Translation finished: drop any failure view for the row.</summary>
         public static void Succeed(string original)
         {
             if (string.IsNullOrEmpty(original))
@@ -93,7 +100,7 @@ namespace SimpleTranslation
             }
         }
 
-        /// <summary>Translation failed: show the red cross and the error line.</summary>
+        /// <summary>Translation failed: show the red cross and error line.</summary>
         public static void Fail(string original, string error)
         {
             if (string.IsNullOrEmpty(original))
@@ -104,10 +111,15 @@ namespace SimpleTranslation
             var state = GetState(original);
             state.Pending = false;
             state.Error = string.IsNullOrEmpty(error) ? "translation failed" : error;
-            Refresh(state);
+            state.Rows.RemoveAll(row => row == null);
+
+            for (var i = 0; i < state.Rows.Count; i++)
+            {
+                CreateFailureView(state.Rows[i], original, state);
+            }
         }
 
-        /// <summary>Queues the message again after a failure.</summary>
+        /// <summary>Requeues the message after a failure.</summary>
         public static void Retry(string original)
         {
             var service = SimpleTranslationPlugin.Translations;
@@ -119,18 +131,19 @@ namespace SimpleTranslation
             var state = GetState(original);
             state.Pending = true;
             state.Error = null;
+            DestroyViews(state);
             service.Enqueue(original);
-            Refresh(state);
         }
 
-        /// <summary>Drops views whose row widget was destroyed.</summary>
+        /// <summary>Drops rows/views whose widgets were destroyed.</summary>
         public static void Cleanup()
         {
             var dead = new List<string>();
             foreach (var pair in States)
             {
+                pair.Value.Rows.RemoveAll(row => row == null);
                 pair.Value.Views.RemoveAll(view => view.Root == null);
-                if (pair.Value.Views.Count == 0)
+                if (pair.Value.Rows.Count == 0 && pair.Value.Views.Count == 0)
                 {
                     dead.Add(pair.Key);
                 }
@@ -155,14 +168,16 @@ namespace SimpleTranslation
             _reverseRoot.gameObject.SetActive(true);
             if (_reverseIcon != null)
             {
-                _reverseIcon.sprite = RingSprite;
+                _reverseIcon.sprite = TailRingSprite;
                 _reverseIcon.color = Blue;
             }
 
-            if (_reverseSpinner != null && !_reverseSpinner.enabled)
+            if (_reverseSpinner != null)
             {
                 _reverseSpinner.enabled = true;
             }
+
+            _reverseRoot.localRotation = Quaternion.identity;
         }
 
         public static void ShowReverseFailure(RectTransform buttonRect, string error)
@@ -224,14 +239,14 @@ namespace SimpleTranslation
 
             _reverseRoot = rect;
             _reverseIcon = go.AddComponent<Image>();
-            _reverseIcon.sprite = RingSprite;
+            _reverseIcon.sprite = TailRingSprite;
             _reverseIcon.color = Blue;
             _reverseIcon.raycastTarget = false;
             _reverseSpinner = go.AddComponent<StatusSpinner>();
             go.SetActive(false);
         }
 
-        // ------------------------------------------------------------------ views
+        // ------------------------------------------------------------- row views
 
         private static RowState GetState(string original)
         {
@@ -244,8 +259,21 @@ namespace SimpleTranslation
             return state;
         }
 
-        private static void CreateView(Widget row, string original)
+        private static void CreateFailureView(Widget row, string original, RowState state)
         {
+            if (row == null || row.Rect == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < state.Views.Count; i++)
+            {
+                if (state.Views[i].Row == row && state.Views[i].Root != null)
+                {
+                    return;
+                }
+            }
+
             try
             {
                 var go = new GameObject("SimpleTranslationStatus");
@@ -258,11 +286,9 @@ namespace SimpleTranslation
                 rect.anchoredPosition = new Vector2(-2f, 2f);
 
                 var icon = go.AddComponent<Image>();
-                icon.sprite = RingSprite;
-                icon.color = Blue;
+                icon.sprite = CrossSprite;
+                icon.color = Red;
                 icon.raycastTarget = true;
-
-                var spinner = go.AddComponent<StatusSpinner>();
 
                 var button = go.AddComponent<Button>();
                 button.targetGraphic = icon;
@@ -276,11 +302,8 @@ namespace SimpleTranslation
                     Icon = icon,
                 };
 
-                States.TryGetValue(original, out var state);
-                if (state != null)
-                {
-                    state.Views.Add(view);
-                }
+                ShowError(view, state);
+                state.Views.Add(view);
             }
             catch (Exception ex)
             {
@@ -288,55 +311,7 @@ namespace SimpleTranslation
             }
         }
 
-        private static void Refresh(RowState state)
-        {
-            for (var i = state.Views.Count - 1; i >= 0; i--)
-            {
-                var view = state.Views[i];
-                if (view.Root == null)
-                {
-                    state.Views.RemoveAt(i);
-                    continue;
-                }
-
-                Apply(view, state);
-            }
-        }
-
-        private static void Apply(RowView view, RowState state)
-        {
-            if (view.Icon == null || view.Root == null)
-            {
-                return;
-            }
-
-            var spinner = view.Root.GetComponent<StatusSpinner>();
-            if (state.Pending)
-            {
-                view.Icon.sprite = RingSprite;
-                view.Icon.color = Blue;
-                if (spinner != null)
-                {
-                    spinner.enabled = true;
-                }
-
-                view.Root.localRotation = Quaternion.identity;
-                DestroyError(view);
-                return;
-            }
-
-            view.Icon.sprite = CrossSprite;
-            view.Icon.color = Red;
-            if (spinner != null)
-            {
-                spinner.enabled = false;
-            }
-
-            view.Root.localRotation = Quaternion.identity;
-            ShowError(view, state.Error);
-        }
-
-        private static void ShowError(RowView view, string error)
+        private static void ShowError(RowView view, RowState state)
         {
             if (view.ErrorRoot != null || view.Row == null || view.Row.Rect == null)
             {
@@ -358,24 +333,14 @@ namespace SimpleTranslation
             text.color = Red;
             text.alignment = TextAlignmentOptions.MidlineLeft;
             text.raycastTarget = true;
-            text.enableWordWrapping = false;
             text.overflowMode = TextOverflowModes.Overflow;
-            text.text = Truncate(error, 60);
+            text.text = Truncate(state.Error, 60);
 
             var button = go.AddComponent<Button>();
             button.targetGraphic = text;
             button.onClick.AddListener(() => Retry(view.Original));
 
             view.ErrorRoot = go;
-        }
-
-        private static void DestroyError(RowView view)
-        {
-            if (view.ErrorRoot != null)
-            {
-                UnityEngine.Object.Destroy(view.ErrorRoot);
-                view.ErrorRoot = null;
-            }
         }
 
         private static void DestroyViews(RowState state)
@@ -388,7 +353,10 @@ namespace SimpleTranslation
                     UnityEngine.Object.Destroy(view.Root.gameObject);
                 }
 
-                DestroyError(view);
+                if (view.ErrorRoot != null)
+                {
+                    UnityEngine.Object.Destroy(view.ErrorRoot);
+                }
             }
 
             state.Views.Clear();
@@ -418,6 +386,23 @@ namespace SimpleTranslation
             }
         }
 
+        /// <summary>
+        /// Ring whose alpha goes from 100% at one end to 10% at the other, so a
+        /// rotating image reads as a moving comet tail instead of a static ring.
+        /// </summary>
+        private static Sprite TailRingSprite
+        {
+            get
+            {
+                if (_tailRingSprite == null)
+                {
+                    _tailRingSprite = CreateTailRingSprite();
+                }
+
+                return _tailRingSprite;
+            }
+        }
+
         private static Sprite CrossSprite
         {
             get
@@ -433,7 +418,7 @@ namespace SimpleTranslation
 
         private static Sprite CreateRingSprite()
         {
-            const int size = 32;
+            const int size = 64;
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
                 filterMode = FilterMode.Bilinear,
@@ -450,10 +435,49 @@ namespace SimpleTranslation
                     var dx = x - radius + 0.5f;
                     var dy = y - radius + 0.5f;
                     var distance = Mathf.Sqrt(dx * dx + dy * dy);
-                    var inside = distance <= radius - 0.75f && distance >= inner;
+                    var inside = distance <= radius - 1f && distance >= inner;
                     pixels[y * size + x] = inside
                         ? new Color32(255, 255, 255, 255)
                         : new Color32(255, 255, 255, 0);
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        private static Sprite CreateTailRingSprite()
+        {
+            const int size = 64;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+
+            var pixels = new Color32[size * size];
+            var radius = size / 2f;
+            var inner = radius * 0.62f;
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    var dx = x - radius + 0.5f;
+                    var dy = y - radius + 0.5f;
+                    var distance = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (distance > radius - 1f || distance < inner)
+                    {
+                        pixels[y * size + x] = new Color32(255, 255, 255, 0);
+                        continue;
+                    }
+
+                    // Sweep counter-clockwise: 100% alpha at the head, 10% at the tail.
+                    var angle = Mathf.Atan2(dy, dx);
+                    var t = (angle + Mathf.PI) / (2f * Mathf.PI);
+                    var alpha = Mathf.Lerp(1f, 0.1f, t);
+                    pixels[y * size + x] = new Color32(
+                        255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
                 }
             }
 
