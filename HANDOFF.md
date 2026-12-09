@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.1.7**，构建 `a49ac357`（132,608 字节）。
+> 最新：版本 **0.1.8**，构建 `8ab1a356`（140,288 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -56,6 +56,8 @@ SimpleTranslation/
    │  ├─ ChatUi.cs             # 输入框读写、EN 按钮、发送键、圆角背景
    │  ├─ ChatStatusOverlay.cs  # 失败红叉/报错、反向渐隐环
    │  ├─ LanguageMenu.cs       # 反向目标语言面板（两列、汉化）
+   │  ├─ BackendMenu.cs        # 翻译后端列表（原生面板 + IMGUI 兜底）
+   │  ├─ GravyBackendPatch.cs  # GravyMenu Provider 行改成下拉（反射 patch）
    │  ├─ NativeInputActions.cs # Rewired 原版按键
    │  └─ FontSupport.cs        # 中文 TMP fallback
    ├─ Translation/             # 缓存、服务、7 个 provider、RichTextProtector
@@ -142,6 +144,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   `ChatLeftAlign` 可顶格。
 - **字体**：检测已有中文 TMP fallback，否则从系统字体创建动态 `TMP_FontAsset`。
 - **配置**：GravyMenu「简单翻译」页（`GravyMenuTab`），全部配置带 `gravy:section/label`。
+- **后端选择**：GravyMenu 的 `Translation/Provider` 不再用 Spinner 循环，`GravyBackendPatch`
+  反射 patch `ConfigTab.AddEntry` 把该行换成「翻译后端：xxx ▾」按钮，点击打开原生面板
+  `BackendMenu`（7 个后端、当前项高亮、IMGUI 兜底）；选中后写配置并重建菜单。
 
 ---
 
@@ -208,6 +213,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 15. **F9 冲突**：F9 是游戏隐藏 UI，改用原版按键动作。
 16. **IMGUI 无中文**：设置窗/回退菜单用英文标签；原生面板用 TMP（有中文 fallback）。
 17. **装错目录**：见第 1 节；日志 `Loading [SimpleTranslation]` 是唯一判据。
+18. **GravyMenu 的 Spinner**：`AcceptableValueList` 只渲染成 next() 按钮，7 个后端点不过来。
+    GravyMenu 是可选依赖、编译期不能引用 → 全反射 + Harmony patch `ConfigTab.AddEntry`：
+    只对本插件的 Provider 项返回 false，改画一行 `MenuBuilder.Buttons`（`List<(string, Action)>`
+    用 `Activator` 构造），点击打开 `BackendMenu`；选中后 `GravyPanelScript.Rebuild()` 刷新。
+    GravyMenu 未加载时每 2 秒重试、15 次后放弃（保留原 Spinner），类型/方法缺失也不 patch。
 
 ---
 
@@ -221,7 +231,8 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
    多行时再看 `ppuMult` 是否仍等于该值）；
 5. 输入框滚动条只在文本溢出时出现，且多行溢出时能真正滚动；
 6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
-7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局。
+7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
+8. GravyMenu 里「翻译后端」行是否变成按钮、点开列表能选中、选完行文字即时更新、重开菜单仍生效。
 
 ---
 
@@ -229,7 +240,7 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 
 - 日志前缀：`SimpleTranslation:`、`[NativeInput]`、`[Debug]`、`language menu:`、
   `input resize:`、`input layout:`、`input bg:`、`input viewport:`、`send button:`、
-  `resize: grip offset=`、`translate failed:`。
+  `resize: grip offset=`、`backend menu:`、`backend picker:`、`translate failed:`。
 - `LogRequests=true` 才输出 `[Debug]` 和 `[原文] => [译文]`。
 - 启动时打印 6 个 patch 与 `[NativeInput] registered …`。
 - 常见排查：没有 `Loading [SimpleTranslation]` → 装错目录；`language menu: native open failed`
@@ -252,16 +263,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.1.4` / `7b63b7a7` | 发送键换程序化正圆（Simple）；手柄贴可见背景外角；输入框圆角固定 20 单位 |
 | `0.1.5` / `41e4bb70` | 拖动停住不再被旧配置覆盖（时间窗抑制改互斥标志），松手立即落地 |
 | `0.1.6` / `601d4145` | 新增 MyMemory 免密钥后端（500 字节切分、responseStatus/quotaFinished 校验、auto 源语言探测、de 邮箱） |
-| `0.1.7` / `a49ac357` | 新增提交前增量密钥/隐私扫描（`.githooks` pre-commit/commit-msg），历史基线已扫（最新） |
+| `0.1.7` / `a49ac357` | 新增提交前增量密钥/隐私扫描（`.githooks` pre-commit/commit-msg），历史基线已扫 |
+| `0.1.8` / `8ab1a356` | GravyMenu 翻译后端从 Spinner 改为点击展开列表（反射 patch AddEntry）（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，132,608 字节，
-SHA256 `a49ac357a5600ad88fd0fa093705d95666fe76a83857e9bc2ef30c53b9f736d1`。
+SHA256 `8ab1a35650d6ff05ec205198c3df97e1c493a2526f65df69618f2a677b1bf0db`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.1.6，重点：MyMemory 实际连通性/额度提示、拖动停住是否静止、发送键圆形、多行输入框圆角；
+1. 按第 6 节实机验证 0.1.8，重点：GravyMenu 后端下拉、MyMemory 实际连通性/额度提示、拖动停住是否静止、发送键圆形、多行输入框圆角；
 2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
 3. 稳定后更新 README 验证清单。

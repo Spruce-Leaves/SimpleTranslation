@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.1.7";
+        public const string PluginVersion = "0.1.8";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -90,6 +90,7 @@ namespace SimpleTranslation
             try
             {
                 NativeInputActions.Install(HarmonyInstance);
+                GravyBackendPatch.Install(HarmonyInstance);
             }
             catch (Exception ex)
             {
@@ -112,6 +113,7 @@ namespace SimpleTranslation
                 }
 
                 Window?.Tick();
+                GravyBackendPatch.Tick();
 
                 if (!_fontChecked && Time.unscaledTime > 1f)
                 {
@@ -170,6 +172,7 @@ namespace SimpleTranslation
             {
                 Window.Draw();
                 LanguageMenu.Draw();
+                BackendMenu.Draw();
             }
             catch (Exception ex)
             {

@@ -1,0 +1,396 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Text;
+using System.Xml.Linq;
+using Jundroo.Juicy;
+using Jundroo.Juicy.Widgets;
+using UnityEngine;
+
+namespace SimpleTranslation
+{
+    /// <summary>
+    /// Translation backend picker.
+    ///
+    /// GravyMenu renders an <c>AcceptableValueList</c> entry as a Spinner (one
+    /// click = next value). Seven backends made that unusable, so the Provider
+    /// row is replaced by a single button that opens this list ("click to
+    /// expand"). Uses the native Juicy panel when possible and a small IMGUI
+    /// window otherwise, the same pattern as <see cref="LanguageMenu"/>.
+    /// </summary>
+    internal static class BackendMenu
+    {
+        private const int ImGuiWindowId = 0x53544C42;
+
+        internal static readonly string[] Ids =
+        {
+            "openai", "google", "deepl", "baidu", "tencent", "mymemory", "custom",
+        };
+
+        private static readonly Dictionary<string, string> Captions =
+            new Dictionary<string, string>
+        {
+            { "openai", "OpenAI 兼容" },
+            { "google", "谷歌翻译" },
+            { "deepl", "DeepL" },
+            { "baidu", "百度翻译" },
+            { "tencent", "腾讯翻译" },
+            { "mymemory", "MyMemory（免密钥）" },
+            { "custom", "自定义 HTTP" },
+        };
+
+        private static readonly Handler Callbacks = new Handler();
+
+        private static Widget _panel;
+        private static bool _openImGui;
+        private static Rect _window = new Rect(240f, 160f, 220f, 320f);
+        private static object _gravyBuilder;
+
+        internal static Widget Panel
+        {
+            get { return _panel; }
+        }
+
+        internal static string Caption(string id)
+        {
+            if (string.IsNullOrEmpty(id))
+            {
+                return id;
+            }
+
+            return Captions.TryGetValue(id, out var caption) ? caption : id;
+        }
+
+        /// <param name="gravyBuilder">
+        /// GravyMenu MenuBuilder that owns the row. Kept so the menu can be
+        /// rebuilt after a pick (the row label shows the new backend).
+        /// </param>
+        public static void Open(IWidgetContext context, object gravyBuilder)
+        {
+            _gravyBuilder = gravyBuilder;
+            CloseNative();
+            _openImGui = false;
+
+            if (context == null || context.Root == null)
+            {
+                OpenImGuiFallback();
+                return;
+            }
+
+            try
+            {
+                var loadMethod = context.GetType().GetMethod(
+                    "LoadWidgetFromXml",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null,
+                    new[] { typeof(XElement), typeof(Widget) },
+                    null);
+
+                if (loadMethod == null)
+                {
+                    SimpleTranslationPlugin.Log?.LogWarning(
+                        "backend menu: XElement overload of LoadWidgetFromXml not found, using IMGUI fallback.");
+                    OpenImGuiFallback();
+                    return;
+                }
+
+                _panel = TryCreate(context, loadMethod);
+                if (_panel == null)
+                {
+                    SimpleTranslationPlugin.Log?.LogWarning(
+                        "backend menu: native panel was not created, using IMGUI fallback.");
+                    OpenImGuiFallback();
+                    return;
+                }
+
+                _panel.EventHandler = Callbacks;
+                _panel.SetVisible(true);
+                AddButtonLabels(_panel);
+                SimpleTranslationPlugin.DebugLog("backend menu: native panel opened");
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "backend menu: native open failed: " + ex);
+                OpenImGuiFallback();
+            }
+        }
+
+        private static Widget TryCreate(IWidgetContext context, MethodInfo loadMethod)
+        {
+            try
+            {
+                var element = XElement.Parse(BuildXml());
+                return loadMethod.Invoke(context, new object[] { element, context.Root }) as Widget;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "backend menu: creating panel failed: "
+                    + (ex.InnerException != null ? ex.InnerException.Message : ex.Message));
+                return null;
+            }
+        }
+
+        public static void Draw()
+        {
+            if (!_openImGui)
+            {
+                return;
+            }
+
+            var oldSkin = GUI.skin;
+            try
+            {
+                _window = GUI.Window(ImGuiWindowId, _window, DrawImGui, "Translation backend");
+            }
+            finally
+            {
+                GUI.skin = oldSkin;
+            }
+        }
+
+        internal static void Select(string id)
+        {
+            var settings = SimpleTranslationPlugin.Settings;
+            if (settings == null || string.IsNullOrEmpty(id))
+            {
+                return;
+            }
+
+            id = id.Trim().ToLowerInvariant();
+            if (!IsKnown(id))
+            {
+                return;
+            }
+
+            if (!string.Equals(settings.Provider.Value, id, StringComparison.OrdinalIgnoreCase))
+            {
+                settings.Provider.Value = id;
+                try
+                {
+                    settings.File.Save();
+                }
+                catch
+                {
+                    // ignored
+                }
+            }
+
+            // The label in GravyMenu shows the backend name, so rebuild the
+            // page; the config change also marks the provider for reload.
+            GravyBackendPatch.Rebuild(_gravyBuilder);
+
+            CloseNative();
+            _openImGui = false;
+        }
+
+        internal static void CloseNative()
+        {
+            if (_panel == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _panel.Destroy();
+            }
+            catch
+            {
+                // ignored
+            }
+
+            _panel = null;
+        }
+
+        private static bool IsKnown(string id)
+        {
+            for (var i = 0; i < Ids.Length; i++)
+            {
+                if (string.Equals(Ids[i], id, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// TextWidget only parses TextAttributes (no anchor/width/height), and a
+        /// label nested in a Button keeps a zero-sized rect. Add the TMP labels
+        /// ourselves, same as the language picker.
+        /// </summary>
+        private static void AddButtonLabels(Widget panel)
+        {
+            if (panel == null)
+            {
+                return;
+            }
+
+            try
+            {
+                AddButtonLabelsRecursive(panel);
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "backend menu: adding button labels failed: " + ex);
+            }
+        }
+
+        private static void AddButtonLabelsRecursive(Widget widget)
+        {
+            if (widget == null)
+            {
+                return;
+            }
+
+            var children = widget.Widgets;
+            if (children == null)
+            {
+                return;
+            }
+
+            foreach (var child in children)
+            {
+                if (child == null)
+                {
+                    continue;
+                }
+
+                if (child is ButtonWidget button)
+                {
+                    AddButtonLabel(button);
+                }
+
+                AddButtonLabelsRecursive(child);
+            }
+        }
+
+        private static void AddButtonLabel(ButtonWidget button)
+        {
+            var text = LabelFor(button.Id);
+            if (string.IsNullOrEmpty(text) || button.Rect == null)
+            {
+                return;
+            }
+
+            var go = new GameObject("SimpleTranslationBackendLabel");
+            var rect = go.AddComponent<RectTransform>();
+            rect.SetParent(button.Rect, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            var label = go.AddComponent<TMPro.TextMeshProUGUI>();
+            label.font = TMPro.TMP_Settings.defaultFontAsset;
+            label.fontSize = 16f;
+            label.color = Color.white;
+            label.alignment = TMPro.TextAlignmentOptions.Center;
+            label.raycastTarget = false;
+            label.text = text;
+        }
+
+        private static string LabelFor(string id)
+        {
+            if (string.Equals(id, "close-menu", StringComparison.Ordinal))
+            {
+                return "关闭";
+            }
+
+            return string.IsNullOrEmpty(id) ? null : Caption(id);
+        }
+
+        private static string BuildXml()
+        {
+            var current = SimpleTranslationPlugin.Settings?.ResolveProviderId() ?? string.Empty;
+
+            var builder = new StringBuilder(4096);
+            builder.Append("<Xml>");
+            // Base stylesheet supplies the btn/btn-primary/btn-default classes.
+            builder.Append("<Stylesheets><Stylesheet path=\"Xml/Styles\" /></Stylesheets>");
+            builder.Append("<Widgets>");
+            builder.Append("<Empty id=\"simpletranslation-backendmenu\" anchor=\"MiddleCenter\" position=\"0 0\" width=\"300\" sizeFitter=\"Vertical\">");
+            builder.Append("<Image color=\"#000000D0\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
+            builder.Append("<VerticalLayout id=\"backend-list\" spacing=\"2\" padding=\"8\" anchor=\"TopStretch\" sizeFitter=\"Vertical\">");
+            builder.Append("<Text text=\"翻译后端\" fontSize=\"18\" alignment=\"Center\" />");
+
+            for (var i = 0; i < Ids.Length; i++)
+            {
+                var active = string.Equals(Ids[i], current, StringComparison.OrdinalIgnoreCase);
+                builder.Append("<Button id=\"").Append(Ids[i])
+                    .Append("\" class=\"btn ").Append(active ? "btn-primary" : "btn-default")
+                    .Append("\" height=\"26\" onClick=\"OnBackendClicked\" />");
+            }
+
+            builder.Append("<Button id=\"close-menu\" class=\"btn btn-default\" height=\"26\" onClick=\"OnCloseClicked\" />");
+            builder.Append("</VerticalLayout>");
+            builder.Append("</Empty>");
+            builder.Append("</Widgets>");
+            builder.Append("</Xml>");
+            return builder.ToString();
+        }
+
+        private static void OpenImGuiFallback()
+        {
+            _openImGui = true;
+            _window = new Rect(
+                Mathf.Clamp(Screen.width * 0.5f - 110f, 0f, Mathf.Max(0f, Screen.width - 220f)),
+                Mathf.Clamp(Screen.height * 0.5f - 160f, 0f, Mathf.Max(0f, Screen.height - 320f)),
+                220f,
+                320f);
+        }
+
+        private static void DrawImGui(int id)
+        {
+            GUILayout.BeginVertical();
+
+            var current = SimpleTranslationPlugin.Settings?.ResolveProviderId() ?? string.Empty;
+            for (var i = 0; i < Ids.Length; i++)
+            {
+                var active = string.Equals(Ids[i], current, StringComparison.OrdinalIgnoreCase);
+                var oldColor = GUI.backgroundColor;
+                if (active)
+                {
+                    GUI.backgroundColor = new Color(0.45f, 0.8f, 1f);
+                }
+
+                if (GUILayout.Button(Ids[i], GUILayout.Height(24f)))
+                {
+                    Select(Ids[i]);
+                }
+
+                GUI.backgroundColor = oldColor;
+            }
+
+            GUILayout.Space(4f);
+            if (GUILayout.Button("Close"))
+            {
+                _openImGui = false;
+            }
+
+            GUILayout.EndVertical();
+            GUI.DragWindow(new Rect(0f, 0f, _window.width, 22f));
+        }
+
+        private sealed class Handler
+        {
+            public void OnBackendClicked(Widget widget)
+            {
+                if (widget != null && !string.IsNullOrEmpty(widget.Id))
+                {
+                    Select(widget.Id);
+                }
+            }
+
+            public void OnCloseClicked(Widget widget)
+            {
+                BackendMenu.CloseNative();
+            }
+        }
+    }
+}
