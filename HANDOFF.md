@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.2.6**，构建 `49a41a40`（146,944 字节）。
+> 最新：版本 **0.2.7**，构建 `a3552b9c`（144,896 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -105,7 +105,7 @@ SimpleTranslation/
 
 | 成员 | 说明 |
 |---|---|
-| `GravyMenu.ConfigTab.AddEntry(MenuBuilder builder, ConfigEntryBase entry)` | 每个配置项一行；Harmony Prefix 可用 `__0`/`__1` 位置参数，返回 false 跳过原渲染 |
+| `GravyMenu.ConfigTab.AddEntry(MenuBuilder builder, ConfigEntryBase entry)` | 每个配置项一行；Harmony Prefix 可用 `__0`/`__1` 位置参数，返回 false 跳过原渲染（**0.2.7 改用 Postfix**：Prefix 跳过会新增原版页面从不创建的控件模板，首次打开卡 12s） |
 | `GravyMenu.MenuBuilder` | `Parent`(Widget)、`Text(label, value)`、`Buttons(List<(string, Action)>, class)`、`Template(name)`、`Group()`、`Header()` |
 | `GravyMenu.GravyPanelScript.Rebuild()` | 重建当前页（选中后刷新行文字） |
 | `GravyMenu` 面板根 `Empty` | pivot 是 **(0,1)**，XML `position` 表示**左上角**，不是中心（加半高会低 ~120px） |
@@ -157,12 +157,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   `ChatLeftAlign` 可顶格。
 - **字体**：检测已有中文 TMP fallback，否则从系统字体创建动态 `TMP_FontAsset`。
 - **配置**：GravyMenu「简单翻译」页（`GravyMenuTab`），全部配置带 `gravy:section/label`。
-- **后端选择**：GravyMenu 的 `Translation/Provider` 不再用 Spinner 循环，`GravyBackendPatch`
-  反射 patch `ConfigTab.AddEntry`，用 `MenuBuilder.Text` 画一行「翻译后端　xxx ▾」，再在该行
-  上叠一个透明 UGUI Image 作点击面（`Buttons` 已弃用，更轻）。下拉面板 `BackendMenu`：
-  7 个后端、无标题、当前项高亮、程序化不透明黑底、IMGUI 兜底；锚点 x = 行左边缘 + 150、
-  y = 鼠标位置；面板 pivot 是 (0,1)，`position` 直接是左上角（不要再加半面板高度，否则低
-  ~120px）。`Translation/BackendPicker=false` 回原版 Spinner；选中后写配置并
+- **后端选择**：GravyMenu 的 `Translation/Provider` 仍由原版建 Spinner 行（0.2.7 起不替换、
+  不跳过 `AddEntry`，避免新增控件模板导致首次打开卡 12s）；`GravyBackendPatch` 用 **Postfix**
+  在该行上叠一个几乎透明（alpha 0.04）的 UGUI Image+Button 作点击面，点行任意位置打开
+  `BackendMenu`（7 个后端、无标题、当前项高亮、程序化不透明黑底、IMGUI 兜底）。行内文字
+  仍是 Spinner 的当前值（英文 id）；锚点 x = 行左边缘 + 150、y = 鼠标位置；面板 pivot 是
+  (0,1)，`position` 直接是左上角（不要再加半面板高度，否则低 ~120px）。
+  `Translation/BackendPicker=false` 回原版 Spinner 点击；选中后写配置并
   `GravyPanelScript.Rebuild()`。
 
 ---
@@ -176,7 +177,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 ```
 
 - `.cs/.csproj/.ps1/.md` 需要 UTF-8 BOM（`build.sh` 不带），批量编辑后补；
-- 安装脚本把旧插件备份到 `BepInEx/SimpleTranslation-backups/`（**不能放 plugins 内**）。
+- 安装脚本把旧插件备份到 `BepInEx/SimpleTranslation-backups/`（**不能放 plugins 内**）；
+- `install.ps1` 会打印**游戏目录已安装版本**与**本次安装版本**（读 DLL 的 AssemblyVersion，
+  `build.sh` 从 `PluginVersion` 生成 `AssemblyInfo.g.cs` 注入；0.2.7 之前的构建显示 0.0.0.0）。
 
 ---
 
@@ -257,19 +260,20 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     - 卡住的 pending 30s 后回落为 `translation timed out` 失败行，可再次左键重试。
     气泡模式 `Apply` 也要重写行 RichText（原文），否则从其它模式切过来会残留错误行。
     右键仍会同时触发游戏自己的「切换鼠标控制」（Rewired 直接读设备，拦不住），但复制一定执行。
-20. **GravyMenu 冷加载 12s**：`ConfigTab.Build` 在打开 tab 的那一帧把该 tab 的所有
-    ConfigEntry 一次性建成 Juicy 控件；本插件 50 项 ≈ 十几秒（GravyMenuFork 实测：40 项
-    已多秒、战雷式UI 155 项十几秒）。**与下拉框无关**——下拉只替换 1 行。
-    修法：`PluginConfig` 默认给高级项打 `gravy:hidden`（GravyMenu 的 Build 在建 section
-    header 之前就跳过），页面只建 15/50 行，各后端密钥/端点改从 F8 窗口编辑；
-    `General/ShowAdvanced=true`（F8 窗口可切，重启生效）恢复全部。启动日志
-    `GravyMenu page will build 15/50 entries (ShowAdvanced=False)` 可核对。
-    归因：`gravy page build took Xms`（patch `ConfigTab.Build`，>250ms 打印）与
-    `backend picker row took Xms`（>50ms）——前者大=整页项数，后者大=下拉行本身。
+20. **GravyMenu 冷加载 12s（只在有下拉栏时出现）**：不是配置项数量 —— 0.1.7 及以前同样
+    50 项完全不卡，用户实测对照也确认只有加了下拉之后才卡。根因是 `GravyBackendPatch` 用
+    Prefix 跳过原版 `AddEntry`，再用 `MenuBuilder.Text`（更早是 `Buttons`）**新建一行**：
+    该控件模板（`control-text` / `control-buttons`）原版配置页从不创建，首次
+    `CreateWidgetFromTemplate` 要十几秒。0.2.7 起改 **Postfix**：原版 Spinner 行原样保留，
+    只在其上叠透明 Image+Button 点击层 → 页面构建的控件集合与原版完全一致，12s 消失。
+    0.2.5–0.2.6 曾用「高级项默认 `gravy:hidden`（50→15 行）」压时间，**0.2.7 已回滚**
+    （`ShowAdvanced` 删除），配置页恢复全部选项。
+    归因：`gravy page build took Xms`（patch `ConfigTab.Build`，>250ms）与
+    `backend picker row took Xms`（Postfix 点击层，>50ms，正常应 <10ms）。
 
 ---
 
-## 6. 待实机验证（0.2.6）
+## 6. 待实机验证（0.2.7）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -282,13 +286,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
 8. GravyMenu 里「翻译后端」行是否可点击（文本行 + ▾）、点开列表能选中、选完行文字即时更新、重开菜单仍生效；
 9. 下拉是否贴在「翻译后端」行正下方（左边缘 +150）、不透明黑底、没有标题；
-   冷启动耗时看日志 `gravy page build took Xms` 与 `backend picker row took Xms`；
+   点该行**任意位置**都打开下拉（点击层吃掉原版 Spinner 的 next/prev）；冷加载不再卡，
+   日志 `gravy page build took` 与 `backend picker row took` 均为小值；
 10. 失败提示：双语在译文行（缩进/字号/行高与消息一致）、覆写在名字后、气泡在 tooltip；
     拖宽聊天栏时截断长度跟着变；**左键点失败行：第一次点就清掉错误行、每次重试都一次命中**
     （日志 `status overlay: retry '…' queued=true`）；右键复制（游戏右键切鼠标控制会同时触发）；
-11. GravyMenu「简单翻译」页默认应只有 15 行、冷加载 1-2s 内（日志
-    `GravyMenu page will build 15/50 entries`）；`ShowAdvanced=true`（F8 窗口切，重启生效）
-    后恢复 50 行、重新变慢属预期。
+11. GravyMenu「简单翻译」页恢复为完整 50 项，且冷加载不再卡 12s；「翻译后端」行内仍显示
+    原版 Spinner 的值（英文 id），点行弹出中文列表。
 
 ---
 
@@ -305,8 +309,8 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 - `LogRequests=true` 才输出 `[Debug]` 和 `[原文] => [译文]`。
 - 启动时打印 ChatPatches 的 6 个 patch 与 `[NativeInput] registered …`；GravyMenu 就绪后打印
   `patched GravyMenu.ConfigTab.AddEntry (provider dropdown, Xms)`。
-- 后端行构建超过 50ms 时打印 `backend picker row took Xms`；GravyMenu 整页构建超过 250ms
-  时打印 `gravy page build took Xms`（冷加载归因：前者大=下拉行，后者大=整页项数）；
+- `backend picker row took Xms`（>50ms，Postfix 叠点击层耗时，正常 <10ms）；
+  `gravy page build took Xms`（>250ms，GravyMenu 整页构建耗时，冷加载归因）。
   右键复制成功打印 `error copied to clipboard`。
 - 常见排查：没有 `Loading [SimpleTranslation]` → 装错目录；`language menu: native open failed`
   → 模板/样式/XML；`inputRect=(…height=…)` → 输入框布局；`translate failed` → 后端/代理/密钥。
@@ -337,21 +341,21 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.2.3` / `c3f86372` | 下拉右移 150、点击改为原始鼠标轮询（不再依赖 EventSystem/UGUI Button） |
 | `0.2.4` / `db5b9068` | HANDOFF 补齐 GravyMenu API（2.3）、修正字节数/章节版本；仅文档，代码逻辑同 0.2.3 |
 | `0.2.5` / `6c844f17` | 重试点击改按行命中（修「越点越多直到失效」）：行复用解绑、精确匹配、点击即时清错误、pending 30s 兜底；GravyMenu 高级项默认 `gravy:hidden`（50→15 行）修冷加载 12s，新增 `ShowAdvanced` 与 `gravy page build took` 归因日志 |
-| `0.2.6` / `49a41a40` | HANDOFF 记录日志硬链接规则（排错直接读 `SimpleTranslation/LogOutput.log`）；仅文档，代码同 0.2.5（最新） |
+| `0.2.6` / `49a41a40` | HANDOFF 记录日志硬链接规则（排错直接读 `SimpleTranslation/LogOutput.log`）；仅文档，代码同 0.2.5 |
+| `0.2.7` / `a3552b9c` | GravyMenu 下拉改 **Postfix 叠点击层**（不再替换/新建行，修 12s 冷加载）、回滚 0.2.5 的高级项隐藏；`install.ps1` 显示已安装/待安装版本（build.sh 注入 AssemblyVersion）（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，146,944 字节，
-SHA256 `49a41a40765350d509b13e84cdf69d284de15a7a77546a69221cd240d575b0fe`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，144,896 字节，
+SHA256 `a3552b9c8e52cf5f8ba5bc42996a17cfc2e9acdd18dadbdac7226d379d07b23a`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.2.6，重点：失败行左键**连续**重试是否每次一次命中（看
-   `status overlay: retry … queued=`）；GravyMenu 页冷加载耗时（看
-   `GravyMenu page will build` + `gravy page build took`）；
-2. 若 `gravy page build took` 反而很小（<1s）但打开仍卡 12s，说明耗在 Build 之外
-   （AddEntry 之外的 GravyMenu 逻辑或其它插件的 `AccessTools.TypeByName`），下一步抓
-   完整 `LogOutput.log` 并按时间点定位；若 15 行仍慢，考虑内置 GravyMenuFork 式分页；
+1. 按第 6 节实机验证 0.2.7，重点：失败行左键**连续**重试是否每次一次命中（看
+   `status overlay: retry … queued=`）；GravyMenu 页是否**彻底不卡**（点「翻译后端」行
+   能开下拉、行内显示的是 Spinner 原值）；
+2. 若 0.2.7 打开仍卡 12s：看 `gravy page build took`——若它小，说明卡在 Build 之外，
+   抓完整 `LogOutput.log` 按时间点定位（此时应已无新控件，需查 GravyMenu 自身或其它插件）；
 3. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
 4. 稳定后更新 README 验证清单。

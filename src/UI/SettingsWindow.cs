@@ -218,19 +218,6 @@ namespace SimpleTranslation
             IntField("Retries", _settings.MaxRetries);
             GUILayout.EndHorizontal();
 
-            GUILayout.Space(4f);
-            var advanced = GUILayout.Toggle(
-                _settings.ShowAdvanced.Value,
-                "Show advanced settings in the GravyMenu page (applies next launch;"
-                + " the page builds one widget per entry, all 50 rows freeze the menu)");
-            if (advanced != _settings.ShowAdvanced.Value)
-            {
-                _settings.ShowAdvanced.Value = advanced;
-                MarkDirty();
-                _message = "Restart the game: GravyMenu rebuilds its page on the next launch.";
-                _messageUntil = Time.unscaledTime + 5f;
-            }
-
             GUILayout.Space(8f);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Save config"))

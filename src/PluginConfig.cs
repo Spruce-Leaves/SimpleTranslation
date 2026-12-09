@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using BepInEx.Configuration;
 
 namespace SimpleTranslation
@@ -7,18 +6,6 @@ namespace SimpleTranslation
     internal sealed class PluginConfig
     {
         public ConfigFile File { get; }
-
-        /// <summary>
-        /// GravyMenu builds one widget group per ConfigEntry in a single frame.
-        /// With all 50 entries of this plugin the first open froze for over ten
-        /// seconds on this game (GravyMenuFork measured 40 rows as already
-        /// multi-second), so the tab only builds the 15 everyday rows by
-        /// default. The backend keys/endpoints stay editable from the F8
-        /// settings window; set this to true to show every row again.
-        /// </summary>
-        public ConfigEntry<bool> ShowAdvanced { get; }
-
-        private static bool _showAdvanced;
 
         public ConfigEntry<bool> Enabled { get; }
         public ConfigEntry<string> Mode { get; }
@@ -85,21 +72,6 @@ namespace SimpleTranslation
         public PluginConfig(ConfigFile config)
         {
             File = config;
-            _entryCount = 0;
-            _hiddenCount = 0;
-
-            // Must be bound before any Label()/WithOptions() call: it decides
-            // whether the advanced entries carry the gravy:hidden tag.
-            ShowAdvanced = config.Bind("General", "ShowAdvanced", false,
-                new ConfigDescription(
-                    "在 GravyMenu 的「简单翻译」页显示高级设置（各后端密钥/端点、样式细节）。"
-                    + "默认关闭：页面只构建 15 行，避免冷加载时一次性创建几十个 Juicy 控件卡十几秒。"
-                    + "打开后下次进游戏生效；也可在 F8 设置窗里切换。",
-                    null,
-                    "gravy:section=常规",
-                    "gravy:label=显示高级设置",
-                    "gravy:hidden"));
-            _showAdvanced = ShowAdvanced.Value;
 
             Enabled = config.Bind("General", "Enabled", true,
                 Label("启用聊天翻译。关闭后聊天栏保持原样。", "常规", "启用聊天翻译"));
@@ -271,15 +243,6 @@ namespace SimpleTranslation
                 Label("隐藏输入框底部的拖拽灰条（只隐藏外观，仍然可以拖动）。", "样式", "隐藏输入框拖拽条"));
 
             AttachReloadHandlers();
-
-            // GravyMenu creates one widget group per visible entry on the frame
-            // the tab opens; log the count so a slow open is attributable.
-            _entryCount++;
-            _hiddenCount++; // ShowAdvanced itself never gets a row.
-            SimpleTranslationPlugin.Log?.LogInfo(
-                "SimpleTranslation: GravyMenu page will build "
-                + (_entryCount - _hiddenCount) + "/" + _entryCount
-                + " entries (ShowAdvanced=" + _showAdvanced + ")");
         }
 
         public ChatTranslationMode ResolveMode()
@@ -310,82 +273,27 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Whole sections that only appear with ShowAdvanced: every backend's
-        /// credentials/endpoints. All of them are editable in the F8 window.
-        /// </summary>
-        private static readonly HashSet<string> AdvancedSections =
-            new HashSet<string>(StringComparer.Ordinal)
-            {
-                "OpenAI 兼容",
-                "谷歌翻译",
-                "DeepL",
-                "百度翻译",
-                "腾讯翻译",
-                "MyMemory",
-                "自定义接口",
-            };
-
-        /// <summary>
-        /// Individual advanced entries inside the always-visible sections.
-        /// </summary>
-        private static readonly HashSet<string> AdvancedLabels =
-            new HashSet<string>(StringComparer.Ordinal)
-            {
-                "源语言",
-                "双语分隔符",
-                "请求间隔（毫秒）",
-                "超时（秒）",
-                "失败重试次数",
-                "缓存条数",
-                "双语缩进",
-                "名字换行阈值",
-                "聊天框宽度",
-                "聊天框高度",
-                "输入框行数",
-                "隐藏输入框拖拽条",
-            };
-
-        /// <summary>
         /// GravyMenu shows ConfigEntry keys by default, but its "gravy:label" tag
         /// overrides the visible name and "gravy:section" overrides the group.
         /// Keep config keys ASCII so the .cfg stays stable, localize via tags.
-        /// "gravy:hidden" is honoured by GravyMenu's Build (the entry is skipped
-        /// before a section header or any widget is created).
         /// </summary>
         private static ConfigDescription Label(string description, string section, string label)
         {
-            return new ConfigDescription(description, null, Tags(section, label));
+            return new ConfigDescription(
+                description,
+                null,
+                "gravy:section=" + section,
+                "gravy:label=" + label);
         }
 
         private static ConfigDescription WithOptions(
             string description, string section, string label, AcceptableValueBase acceptable)
         {
-            return new ConfigDescription(description, acceptable, Tags(section, label));
-        }
-
-        private static int _entryCount;
-        private static int _hiddenCount;
-
-        private static object[] Tags(string section, string label)
-        {
-            _entryCount++;
-            if (!_showAdvanced &&
-                (AdvancedSections.Contains(section) || AdvancedLabels.Contains(label)))
-            {
-                _hiddenCount++;
-                return new object[]
-                {
-                    "gravy:section=" + section,
-                    "gravy:label=" + label,
-                    "gravy:hidden",
-                };
-            }
-
-            return new object[]
-            {
+            return new ConfigDescription(
+                description,
+                acceptable,
                 "gravy:section=" + section,
-                "gravy:label=" + label,
-            };
+                "gravy:label=" + label);
         }
 
         private void AttachReloadHandlers()

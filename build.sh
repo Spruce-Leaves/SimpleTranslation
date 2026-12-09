@@ -62,6 +62,25 @@ if [[ ${#SOURCES[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# [assembly: AssemblyVersion]/FileVersion for install.ps1 (it reports the
+# installed vs. incoming plugin version by reading the DLL metadata; csc does
+# not read the .csproj <Version>, so the constant in Plugin.cs is the source).
+PLUGIN_VERSION="$(sed -n 's/.*PluginVersion[[:space:]]*=[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$ROOT/src/Plugin.cs" | head -n1)"
+if [[ -z "$PLUGIN_VERSION" ]]; then
+  echo "Could not read PluginVersion from src/Plugin.cs" >&2
+  exit 1
+fi
+
+# csc (unlike MSBuild) does not read <Version> from the .csproj. Inject the
+# assembly/file version so install.ps1 can show installed vs. incoming version.
+ASSEMBLY_INFO="$OUT_DIR/AssemblyInfo.g.cs"
+trap 'rm -f "$ASSEMBLY_INFO"' EXIT
+cat > "$ASSEMBLY_INFO" <<EOF
+[assembly: System.Reflection.AssemblyVersion("$PLUGIN_VERSION.0")]
+[assembly: System.Reflection.AssemblyFileVersion("$PLUGIN_VERSION.0")]
+EOF
+SOURCES+=("$ASSEMBLY_INFO")
+
 ARGS=(
   -nologo -target:library "-out:$OUT_DLL" -langversion:latest -nostdlib+ -optimize+ -deterministic
   "-reference:$MANAGED/mscorlib.dll"

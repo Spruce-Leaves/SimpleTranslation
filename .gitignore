@@ -4,6 +4,8 @@ obj/
 *.pdb
 *.deps.json
 install.*
+!install.ps1
+build/*.g.cs
 *.log
 *.cfg
 *.bak

@@ -12,9 +12,12 @@ namespace SimpleTranslation
     /// <summary>
     /// GravyMenu renders the config entry tagged with an AcceptableValueList as
     /// a Spinner (click = next value). With seven translation backends that is
-    /// unusable, so patch <c>GravyMenu.ConfigTab.AddEntry</c>: the Provider row
-    /// is drawn as one "click to expand" button which opens
-    /// <see cref="BackendMenu"/>.
+    /// unusable, so patch <c>GravyMenu.ConfigTab.AddEntry</c> as a <b>postfix</b>:
+    /// the native Spinner row is left exactly as GravyMenu builds it, and a
+    /// transparent UGUI click layer is stacked on top which opens
+    /// <see cref="BackendMenu"/>. Replacing the row added a control template the
+    /// normal page never creates, and that first-time template creation froze
+    /// the menu for ~12s (0.1.8-0.2.6).
     ///
     /// GravyMenu is an optional dependency and its types are not referenced at
     /// compile time, so everything here goes through reflection. If GravyMenu
@@ -27,7 +30,6 @@ namespace SimpleTranslation
         private static Type _configTabType;
         private static Type _builderType;
         private static Type _panelType;
-        private static MethodInfo _textMethod;
         private static PropertyInfo _parentProperty;
         private static MethodInfo _rebuildMethod;
         private static RectTransform _rowRect;
@@ -96,24 +98,28 @@ namespace SimpleTranslation
                 _builderType = FindType("GravyMenu.MenuBuilder");
                 _panelType = FindType("GravyMenu.GravyPanelScript");
                 var addEntry = AccessTools.Method(_configTabType, "AddEntry");
-                _textMethod = AccessTools.Method(_builderType, "Text");
                 _parentProperty = AccessTools.Property(_builderType, "Parent");
                 _rebuildMethod = _panelType != null
                     ? AccessTools.Method(_panelType, "Rebuild", Type.EmptyTypes)
                     : null;
 
                 if (_builderType == null || _panelType == null ||
-                    addEntry == null || _textMethod == null || _parentProperty == null)
+                    addEntry == null || _parentProperty == null)
                 {
                     SimpleTranslationPlugin.DebugLog(
-                        "backend picker: GravyMenu members missing (AddEntry/Text/Parent)");
+                        "backend picker: GravyMenu members missing (AddEntry/Parent)");
                     return false;
                 }
 
-                var prefix = typeof(GravyBackendPatch).GetMethod(
-                    nameof(AddEntryPrefix),
+                // Postfix, not Prefix: the original Spinner row stays exactly as
+                // GravyMenu builds it and we only add a transparent click layer
+                // on top. Replacing the row (MenuBuilder.Text) added a control
+                // template that was never created by the native page and made
+                // the first open freeze for ~12s.
+                var postfix = typeof(GravyBackendPatch).GetMethod(
+                    nameof(AddEntryPostfix),
                     BindingFlags.Static | BindingFlags.NonPublic);
-                _harmony.Patch(addEntry, prefix: new HarmonyMethod(prefix));
+                _harmony.Patch(addEntry, postfix: new HarmonyMethod(postfix));
 
                 // Diagnostics for the "first open of the tab freezes" report:
                 // GravyMenu builds one widget per ConfigEntry in a single frame.
@@ -174,25 +180,27 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Replaces the Provider entry with a button row. Returning false skips
-        /// the original AddEntry (spinner) for this entry only.
+        /// Adds the click layer on top of the Spinner row that GravyMenu has
+        /// just created for the Provider entry. The row itself is untouched, so
+        /// the native page builds exactly the controls it built before the
+        /// dropdown existed (that is what made the 12s freeze disappear).
         /// </summary>
-        private static bool AddEntryPrefix(object __0, ConfigEntryBase __1)
+        private static void AddEntryPostfix(object __0, ConfigEntryBase __1)
         {
             if (!_installed || __0 == null || __1 == null)
             {
-                return true;
+                return;
             }
 
             var settings = SimpleTranslationPlugin.Settings;
             if (settings == null || !ReferenceEquals(__1, settings.Provider))
             {
-                return true;
+                return;
             }
 
             if (!settings.BackendPicker.Value)
             {
-                return true;
+                return;
             }
 
             try
@@ -206,33 +214,27 @@ namespace SimpleTranslation
                         "SimpleTranslation: backend picker row took "
                         + watch.ElapsedMilliseconds + "ms");
                 }
-
-                return false;
             }
             catch (Exception ex)
             {
+                // Never break the native row: it is already built at this point.
                 SimpleTranslationPlugin.DebugLog(
-                    "backend picker: drawing row failed, using spinner: " + ex.Message);
-                return true;
+                    "backend picker: click layer failed, keeping the spinner: " + ex.Message);
             }
         }
 
         private static void DrawBackendRow(object builder)
         {
-            var settings = SimpleTranslationPlugin.Settings;
-            var current = settings != null ? settings.ResolveProviderId() : "openai";
+            var row = GetLastChildRect(builder);
+            if (row == null)
+            {
+                SimpleTranslationPlugin.DebugLog(
+                    "backend picker: provider spinner row not found");
+                return;
+            }
 
-            // A Text row plus our own UGUI click surface, instead of
-            // MenuBuilder.Buttons: Buttons routes through GravyMenu's widget
-            // factory and the first use in a session costs ~12s on this build
-            // (the war-thunder UI page hits the same path, which is why it froze
-            // too). Text is already used by every slider/spinner, so it is warm.
-            _textMethod.Invoke(
-                builder,
-                new object[] { "翻译后端", BackendMenu.Caption(current) + "  ▾" });
-
-            _rowRect = GetLastChildRect(builder);
-            AddClickSurface(_rowRect, builder);
+            _rowRect = row;
+            AddClickSurface(row, builder);
         }
 
         private static void AddClickSurface(RectTransform rowRect, object builder)
@@ -258,7 +260,10 @@ namespace SimpleTranslation
                 rect.offsetMax = Vector2.zero;
 
                 var image = go.AddComponent<Image>();
-                image.color = new Color(1f, 1f, 1f, 0.12f);
+                // Almost invisible: the native Spinner row already has its own
+                // background; this only marks the row as clickable and eats the
+                // clicks meant for the Spinner's next()/prev().
+                image.color = new Color(1f, 1f, 1f, 0.04f);
                 image.raycastTarget = true;
 
                 var button = go.AddComponent<Button>();
