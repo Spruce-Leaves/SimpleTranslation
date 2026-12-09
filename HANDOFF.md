@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.2.5**，构建 `6c844f17`（146,944 字节）。
+> 最新：版本 **0.2.6**，构建 `49a41a40`（146,944 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -32,7 +32,7 @@
 | 加载器 | BepInEx 5.4.23.2（HarmonyX 2.9），进程 `SimplePlanes 2.exe` |
 | 编译引用 | `<开发副本>/SimplePlanes 2`（`SimplePlanes 2_Data/Managed`） |
 | 实机安装 | `<Steam>/steamapps/common/SimplePlanes 2/BepInEx/plugins/SimpleTranslation/` |
-| 实机日志 | `BepInEx/LogOutput.log` |
+| 实机日志 | `BepInEx/LogOutput.log`；**已硬链接到 `SimpleTranslation/LogOutput.log`，排错直接读项目里这份**（同一 inode，内容与游戏目录一致） |
 
 > 装错目录（装进开发副本）不会生效，日志里不会有 `Loading [SimpleTranslation]`。
 
@@ -269,7 +269,7 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 
 ---
 
-## 6. 待实机验证（0.2.5）
+## 6. 待实机验证（0.2.6）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -294,6 +294,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 
 ## 7. 调试
 
+- **读日志**：直接读项目里的 `SimpleTranslation/LogOutput.log`（与游戏 `BepInEx/LogOutput.log`
+  是硬链接，同一份内容），**不要再去 Steam/本体目录找**。BepInEx 每次启动重写该文件；
+  若这份停在旧会话，先 `ls -l` 看时间/链接数，断开就重建：
+  `mklink /H LogOutput.log "<Steam>\steamapps\common\SimplePlanes 2\BepInEx\LogOutput.log"`
+  （Windows cmd）或 `ln`（WSL）。
 - 日志前缀：`SimpleTranslation:`、`[NativeInput]`、`[Debug]`、`language menu:`、
   `input resize:`、`input layout:`、`input bg:`、`input viewport:`、`send button:`、
   `resize: grip offset=`、`backend menu:`、`backend picker:`、`status overlay:`、`translate failed:`。
@@ -331,16 +336,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.2.2` / `4ba84b28` | 下拉锚点去掉半高补偿（低 125px）、点击面改行内透明 Image、`FindType` 替代 `AccessTools.TypeByName`（冷加载 12s）、新增 BackendPicker 开关与耗时日志 |
 | `0.2.3` / `c3f86372` | 下拉右移 150、点击改为原始鼠标轮询（不再依赖 EventSystem/UGUI Button） |
 | `0.2.4` / `db5b9068` | HANDOFF 补齐 GravyMenu API（2.3）、修正字节数/章节版本；仅文档，代码逻辑同 0.2.3 |
-| `0.2.5` / `6c844f17` | 重试点击改按行命中（修「越点越多直到失效」）：行复用解绑、精确匹配、点击即时清错误、pending 30s 兜底；GravyMenu 高级项默认 `gravy:hidden`（50→15 行）修冷加载 12s，新增 `ShowAdvanced` 与 `gravy page build took` 归因日志（最新） |
+| `0.2.5` / `6c844f17` | 重试点击改按行命中（修「越点越多直到失效」）：行复用解绑、精确匹配、点击即时清错误、pending 30s 兜底；GravyMenu 高级项默认 `gravy:hidden`（50→15 行）修冷加载 12s，新增 `ShowAdvanced` 与 `gravy page build took` 归因日志 |
+| `0.2.6` / `49a41a40` | HANDOFF 记录日志硬链接规则（排错直接读 `SimpleTranslation/LogOutput.log`）；仅文档，代码同 0.2.5（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，146,944 字节，
-SHA256 `6c844f17377b5e50fc137fd35645d96a02f00e13ced87b63e192a7e63c7e1c97`。
+SHA256 `49a41a40765350d509b13e84cdf69d284de15a7a77546a69221cd240d575b0fe`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.2.5，重点：失败行左键**连续**重试是否每次一次命中（看
+1. 按第 6 节实机验证 0.2.6，重点：失败行左键**连续**重试是否每次一次命中（看
    `status overlay: retry … queued=`）；GravyMenu 页冷加载耗时（看
    `GravyMenu page will build` + `gravy page build took`）；
 2. 若 `gravy page build took` 反而很小（<1s）但打开仍卡 12s，说明耗在 Build 之外
