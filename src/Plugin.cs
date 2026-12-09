@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.3.2";
+        public const string PluginVersion = "0.3.3";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -44,6 +44,7 @@ namespace SimpleTranslation
 
         private float _nextMaintenance;
         private bool _fontChecked;
+        private float _lastFrameTime;
 
         private void Awake()
         {
@@ -104,6 +105,23 @@ namespace SimpleTranslation
         {
             try
             {
+                // Frame-stall diagnostics: the first open of the GravyMenu tab
+                // freezes for >10s on this game. This prints the length of any
+                // frame that took >=1s, so the freeze can be attributed to the
+                // frame (and the log lines around it) instead of guessed.
+                var now = Time.realtimeSinceStartup;
+                if (_lastFrameTime > 0f && Time.unscaledTime > 5f)
+                {
+                    var delta = now - _lastFrameTime;
+                    if (delta >= 1f)
+                    {
+                        Log.LogInfo(
+                            "SimpleTranslation: frame stall " + (delta * 1000f).ToString("F0") + "ms");
+                    }
+                }
+
+                _lastFrameTime = now;
+
                 Translations.Pump(OnTranslationArrived);
                 NativeInputActions.Tick();
 

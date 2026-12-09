@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.3.2**，构建 `f161813d`（152,064 字节）。
+> 最新：版本 **0.3.3**，构建 `104c4def`（152,064 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -271,9 +271,12 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     （`Resources.FindObjectsOfTypeAll(GravyPanelScript)` + `_visible` + 递归找「翻译后端」
     文本），点击也是轮询；`ChatReflection` 的 `AccessTools.TypeByName` 在 0.2.8 已换
     `FindType`。所以本插件页现在既不 patch、也不新建控件、也不建类型缓存。
-    战绩页自己的 `AccessTools.TypeByName` 本插件管不到；若本插件页仍卡，说明 12s 在
-    GravyMenu 自身（首次打开任意 tab 的一次性构建），需要装 GravyMenuFork/Fast 分帧，
-    本插件无法修。0.2.5–0.2.6 的「高级项默认 `gravy:hidden`」已在 0.2.7 回滚。
+    战绩页自己的 `AccessTools.TypeByName` 本插件管不到。**0.3.2 实测：无 patch、无新增控件、
+    无全局缓存，本插件页仍卡 14.21s** → 耗时在 GravyMenu 逐项创建本 tab 的 50 个配置控件，
+    与下拉无关。GravyMenu 不开源，`GravyMenuFast`/`GravyMenuFork` 是反编译改的（侵权、效果
+    不佳），不要用；唯一合法手段是减少本 tab 的项数（`gravy:hidden`）或接受。
+    0.2.5–0.2.6 的「高级项默认 `gravy:hidden`」已在 0.2.7 回滚；0.3.3 起 `frame stall` 日志
+    用来把 14.21s 钉到具体帧。
     **副作用（0.2.8–0.3.0 的重大回归）**：把 `ChatReflection` 的 `AccessTools.TypeByName`
     换成 `Assembly.GetType` 时只按**全名**查找，而 `ChatMessage` 在 `Assets.Scripts.Flight.UI`
     命名空间里 → 返回 null → `GetMessageText` 全空 → `Enqueue` 不触发 → **所有后端都不翻译**
@@ -310,21 +313,33 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     先试全名（快路径），再按 `Type.Name` 扫短名、**先扫 `Game` 程序集**（`ChatMessage` 定义
     在那里），失败才扫其它程序集。日志 `chat reflection ready (ChatMessage=True, eventArgs=True)`
     是判据；`row add text='…'` 应为非空。
-25. **点击分组标题误开下拉（0.3.2 修）**：`FindRow` 原来用 `Contains("翻译后端")` 匹配
-    label，但后端配置的**描述**（tooltip）也含「翻译后端」，tooltip 的 rect 覆盖整个面板
-    → 有时把 tooltip 当行，点分组标题也命中；另外行容器取「第一个 8-200 高的父级」，
-    可能取到包含 header 的 section 容器。0.3.2：
-    - label 必须**精确**等于「翻译后端」（容忍 ≤8 字符的富文本包装，拒绝长描述）；
-    - 行容器取「高度在 label 高度 0.8–2.5 倍之间」的父级，找不到就用 label 自身 rect；
-    - 每次**点击时都 `RefreshRow()`**（Rebuild 后的缓存 rect 可能指向已销毁/旧位置的行）。
+25. **点击分组标题误开下拉（0.3.2/0.3.3 修）**：两个叠加原因：
+    1. `FindRow` 原来用 `Contains("翻译后端")` 匹配 label，但后端配置的**描述**（tooltip）
+       也含「翻译后端」，tooltip 的 rect 覆盖整个面板 → 把 tooltip 当成行；
+    2. 行容器取「父级」，而**折叠的 section** 仍保留内容节点，其容器 rect 包含 header
+       → 折叠状态下点 header 命中（用户实测：首次点「翻译接口」标题、或下方分组都没展开时
+       点「谷歌翻译」标题都会误触发；展开一次后 `ScanRow` 刷新又变好）。
+    0.3.2/0.3.3：
+    - label 必须**精确**等于「翻译后端」（容忍 ≤8 字符富文本包装，拒绝长描述）；
+    - **只认 label 自身的 rect**（`FindRow` 直接返回 TMP 节点，不再向上找父级）——折叠时
+      label 的 y 在 header 下方，点 header 不会命中；
+    - `FindRow` 跳过 `!activeInHierarchy` 的节点；
+    - 每次**点击时都 `RefreshRow()`**（Rebuild 后缓存 rect 可能指向已销毁/旧位置的行）。
 26. **GravyMenu 0.3.1 只改了崩溃报告**（2026-12 检查，未改动）：相对 0.3.0 新增私有方法
     `CrashDetector.ReportedAsEarlierCrash`，报告文案多了「The game crashed last time (时间)」；
     类型/方法集合无增减，`GravyPanelScript`/`Widget`/`Rebuild`/配置页行结构都没变，README
     与 0.3.0 逐字节相同。所以 0.2.9+ 的轮询方案不受新旧版影响。
+27. **14.21s 冷加载的结论（0.3.2 实测）**：0.3.2 已完全不 patch GravyMenu、不创建控件、
+    `ChatReflection` 也不建全局缓存，本插件页仍卡 **14.21s**；所以耗时是 GravyMenu 打开
+    本 tab 时**逐项创建 50 个配置控件**本身，和下拉/patch 都无关。GravyMenu 不开源，
+    `GravyMenuFast`/`GravyMenuFork` 是反编译改的（侵权、效果不佳），不要用。本插件能做的
+    合法加速只有**减少本 tab 的 ConfigEntry 数量**（`gravy:hidden`）或接受这个耗时。
+    0.3.3 起每帧记录 `Time.realtimeSinceStartup` 差，`frame stall XXXXms` 可把 14.21s
+    钉到具体帧（打开页面那一帧本插件没有任何 patch/控件创建）。
 
 ---
 
-## 6. 待实机验证（0.3.2）
+## 6. 待实机验证（0.3.3）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -353,8 +368,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     GravyMenu 里 `IndexTranslate` 配置组应排在 `MyMemory` 下面；
 15. 启动后第一条聊天消息：日志 `chat reflection ready (ChatMessage=True, eventArgs=True)`，
     `row add text='…'` 非空，聊天气泡/译文正常——这是 0.3.1 修的回归，之前所有后端都不翻译；
-16. 点击「翻译接口 / 常规 / 样式」这些**分组标题**时不应弹出后端下拉；只有点「翻译后端」
-    那一行（文字或行内）才打开；页面 Rebuild（选完后端）后立即再点一次也应正常。
+16. 点击「翻译接口 / 常规 / 样式」这些**分组标题**时不应弹出后端下拉（尤其是**折叠状态**、
+    以及下方分组都折叠时点「谷歌翻译」标题）；只有点「翻译后端」**文字**才打开；
+    页面 Rebuild（选完后端）后立即再点一次也应正常。
+17. 打开本插件 tab 时日志应出现 `frame stall XXXXms`（0.3.3 新增），用它的数值和前后日志
+    确认 14.21s 落在 GravyMenu 构建的那一帧（本插件此时没有任何 patch/控件创建）。
     若报 HTTP 4xx/非 JSON，抓 `IndexTranslate HTTP …` 原文看是否被 WAF 拦。
 
 ---
@@ -412,17 +430,18 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.2.9` / `fc8d1331` | **完全不 patch GravyMenu**（每秒轮询扫描 Provider 行 + 点击轮询，修 12s 冷加载）；新增 IndexTranslate 免密钥后端（8 个后端，免密钥三个排最前）；右下角补角改到背景**之下**、自动取色/配置色、取不到不补 |
 | `0.3.0` / `a2a2aff1` | 下拉顺序改 Google 第一；IndexTranslate 新增配置组（Bind 在 MyMemory 之后）；Provider 值/按钮文本支持混合大小写（`DisplayName`）；**删除补角**，三角用背景 sprite 做 Mask 只渲染与框重叠的部分 |
 | `0.3.1` / `7758ba90` | 修 0.2.8 起的回归：`FindType` 短名回退（Game.dll 优先），`ChatMessage`/`ChatMessageEventArgs` 重新解析成功，所有后端恢复翻译 |
-| `0.3.2` / `f161813d` | 修点击分组标题误开下拉：label 精确匹配（排除 tooltip 描述）、行容器按高度选、点击时总是重扫行 rect（最新） |
+| `0.3.2` / `f161813d` | 修点击分组标题误开下拉：label 精确匹配（排除 tooltip 描述）、行容器按高度选、点击时总是重扫行 rect |
+| `0.3.3` / `104c4def` | 误触发改为**只认 label 自身 rect**（折叠 section 不再把 header 算进去）、跳过未激活节点；新增 `frame stall Xms` 帧卡顿日志（定位 14.21s）（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，152,064 字节，
-SHA256 `f161813d529e2c11054bb006426b8bef6869fe83dfac4ba79cb4643e60739d43`。
+SHA256 `104c4def0888171384e174ff41c2ffb0d02de650e54adb937d93677bcb401981`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.3.2，重点：`chat reflection ready (ChatMessage=True)` 与
-   `row add text='…'` 非空；点分组标题不再弹下拉、点「翻译后端」行才弹；
+1. 按第 6 节实机验证 0.3.3，重点：折叠状态下点分组标题不再弹下拉；`frame stall` 日志
+   落在哪一帧；`chat reflection ready (ChatMessage=True)`；
    GravyMenu 页是否**彻底不卡**（本版完全不 patch
    GravyMenu；若仍卡就只能是 GravyMenu 自身的一次性构建，需要 Fork 分帧）；
    点「翻译后端」行开下拉、Spinner 值是否被回滚；右下角三角是否只剩框内部分；

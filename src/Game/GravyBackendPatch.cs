@@ -214,40 +214,18 @@ namespace SimpleTranslation
         /// </summary>
         private static RectTransform FindRow(RectTransform root, int depth)
         {
-            if (root == null || depth > 16)
+            if (root == null || depth > 16 || !root.gameObject.activeInHierarchy)
             {
                 return null;
             }
 
-            var labelText = ReadLabel(root);
-            if (IsProviderLabel(labelText))
+            if (IsProviderLabel(ReadLabel(root)))
             {
-                // Return the row container, not the first tall ancestor: the
-                // section container also includes the group header, and using
-                // it made clicks on the header open the picker (unstable,
-                // because whichever node the scan hit first decided the rect).
-                var labelHeight = Mathf.Max(1f, root.rect.height);
-                var parent = root.parent as RectTransform;
-                while (parent != null)
-                {
-                    var height = parent.rect.height;
-                    if (height >= 1f)
-                    {
-                        if (height >= labelHeight * 0.8f &&
-                            height <= labelHeight * 2.5f + 8f)
-                        {
-                            return parent;
-                        }
-
-                        if (height > labelHeight * 2.5f + 8f)
-                        {
-                            break;
-                        }
-                    }
-
-                    parent = parent.parent as RectTransform;
-                }
-
+                // The clickable rect is the label itself, never an ancestor:
+                // a collapsed section keeps its content nodes around, and the
+                // section container includes the group header, so using the
+                // ancestor made clicks on a collapsed header open the picker.
+                // The label's own rect cannot cover a header that is above it.
                 return root;
             }
 
