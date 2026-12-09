@@ -28,41 +28,6 @@ namespace SimpleTranslation
                 + (ChatMessageType != null) + ", eventArgs=" + (ChatMessageEventArgsType != null) + ")");
         }
 
-        private static Type FindType(string fullName)
-        {
-            try
-            {
-                var assemblies = AppDomain.CurrentDomain.GetAssemblies();
-                for (var i = 0; i < assemblies.Length; i++)
-                {
-                    var assembly = assemblies[i];
-                    if (assembly == null)
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        var type = assembly.GetType(fullName, false, false);
-                        if (type != null)
-                        {
-                            return type;
-                        }
-                    }
-                    catch
-                    {
-                        // Dynamic/reflection-only assemblies may throw.
-                    }
-                }
-            }
-            catch
-            {
-                // ignored
-            }
-
-            return null;
-        }
-
         private static readonly PropertyInfo MessageTextProperty =
             ChatMessageType?.GetProperty("MessageText", Flags);
 
@@ -71,6 +36,115 @@ namespace SimpleTranslation
 
         private static readonly PropertyInfo EventArgsMessageProperty =
             ChatMessageEventArgsType?.GetProperty("Message", Flags);
+
+        /// <summary>
+        /// Assembly.GetType only matches the full name, but ChatMessage lives in
+        /// a game namespace (and is internal), so fall back to a short-name
+        /// scan, Game.dll first. AccessTools.TypeByName did that too, at the
+        /// price of building its all-assembly type cache (~12s on this game).
+        /// </summary>
+        private static Type FindType(string name)
+        {
+            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+
+            // Fast path: the caller may already pass a full name.
+            for (var i = 0; i < assemblies.Length; i++)
+            {
+                var assembly = assemblies[i];
+                if (assembly == null)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var type = assembly.GetType(name, false, false);
+                    if (type != null)
+                    {
+                        return type;
+                    }
+                }
+                catch
+                {
+                    // Dynamic/reflection-only assemblies may throw.
+                }
+            }
+
+            // Short-name scan. ChatMessage is defined in Game.dll, so look
+            // there first and only then sweep the other assemblies.
+            Assembly game = null;
+            for (var i = 0; i < assemblies.Length; i++)
+            {
+                var assembly = assemblies[i];
+                if (assembly == null)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (string.Equals(
+                            assembly.GetName().Name, "Game", StringComparison.OrdinalIgnoreCase))
+                    {
+                        game = assembly;
+                        break;
+                    }
+                }
+                catch
+                {
+                    // ignored
+                }
+            }
+
+            if (game != null)
+            {
+                var gameType = FindShortName(game, name);
+                if (gameType != null)
+                {
+                    return gameType;
+                }
+            }
+
+            for (var i = 0; i < assemblies.Length; i++)
+            {
+                var assembly = assemblies[i];
+                if (assembly == null || ReferenceEquals(assembly, game))
+                {
+                    continue;
+                }
+
+                var type = FindShortName(assembly, name);
+                if (type != null)
+                {
+                    return type;
+                }
+            }
+
+            return null;
+        }
+
+        private static Type FindShortName(Assembly assembly, string name)
+        {
+            try
+            {
+                var types = assembly.GetTypes();
+                for (var i = 0; i < types.Length; i++)
+                {
+                    var type = types[i];
+                    if (type != null &&
+                        string.Equals(type.Name, name, StringComparison.Ordinal))
+                    {
+                        return type;
+                    }
+                }
+            }
+            catch
+            {
+                // ReflectionTypeLoadException and friends.
+            }
+
+            return null;
+        }
 
         public static string GetMessageText(object message)
         {
