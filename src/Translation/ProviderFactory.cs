@@ -26,6 +26,8 @@ namespace SimpleTranslation
                         return new TencentTranslateProvider(config, log);
                     case "mymemory":
                         return new MyMemoryTranslateProvider(config, log);
+                    case "indextranslate":
+                        return new IndexTranslateProvider(config, log);
                     case "custom":
                         return new CustomHttpTranslateProvider(config, log);
                     case "openai":

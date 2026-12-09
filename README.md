@@ -80,11 +80,12 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `Translation/CacheSize` | `1000` | 原文→译文的 LRU 缓存条数 |
 | `UI/Hotkey` | `F8` | 设置窗口的**兜底**物理键（Unity `KeyCode` 名称） |
 | `Translation/ReverseTargetLanguage` | `en-US` | 反向翻译目标语言（输入框按 `F7`/自定义键） |
-| `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `baidu`/`tencent`/`mymemory` 或 OpenAI 兼容（DeepSeek） |
+| `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `indextranslate`/`baidu`/`tencent`/`mymemory` 或 OpenAI 兼容（DeepSeek） |
 
 > **选择翻译后端**：GravyMenu 的「翻译接口 → 翻译后端」是一行可点击的文本（显示当前后端），
-> 点击后在下方展开七种后端的列表（当前项高亮、不透明黑底、无标题）；F8 回退窗口里是同一组
-> 按钮。改完立即生效，不需要重启。
+> 点击后在下方展开八种后端的列表（当前项高亮、不透明黑底、无标题）；顺序是三个免密钥免登录
+> 的在前（IndexTranslate、谷歌、MyMemory），其余在后。F8 回退窗口里是同一组按钮。改完立即
+> 生效，不需要重启。
 >
 > **Google 端点提示**：`translate.googleapis.com` 在中国大陆通常不可达，日志里会表现为
 > `request timed out` / `A task was canceled`。需要代理/镜像，或者改用百度、腾讯、
@@ -152,7 +153,21 @@ Region = "ap-guangzhou"
 ProjectId = 0
 ```
 
-### 3.6 MyMemory（免密钥）
+### 3.6 IndexTranslate（免密钥免登录）
+
+```toml
+[Translation]
+Provider = "indextranslate"
+```
+
+- 使用 bilibili Index-Translate 的官方免费公网 API（`https://index-translate.bilibili.com/v1`），
+  OpenAI 兼容、**无需 API Key、无需登录**，模型为 `Index-Translate-35B-A3B`。
+- 插件会带官方客户端 UA `Index-Translate-Client/1.0`（服务在 WAF 后面），并在请求里关闭
+  思考（`enable_thinking=false`）；目标语言用中文指令描述。
+- 免费接口有社区共享的限流，高峰期可能超时或返回非 JSON；失败会显示为聊天行里的
+  `× IndexTranslate …`，可左键重试或换后端。
+
+### 3.7 MyMemory（免密钥）
 
 ```toml
 [Translation]
@@ -173,7 +188,7 @@ Endpoint = "https://api.mymemory.translated.net/get"
   （中/日/韩/俄/拉丁）来补源语言；检测结果与目标语言相同时直接返回原文，不消耗额度。
 - `ja-JP` 这类带地区的代码会被折成主语言码（中文保留 `zh-CN`/`zh-TW` 区分）。
 
-### 3.7 样式（GravyMenu → 简单翻译 → 样式）
+### 3.8 样式（GravyMenu → 简单翻译 → 样式）
 
 | 配置 | 默认 | 说明 |
 |---|---|---|
@@ -188,6 +203,7 @@ Endpoint = "https://api.mymemory.translated.net/get"
 | `Style/ChatHeight` | `300` | 聊天框高度；拖动右下角后自动保存 |
 | `Style/InputLines` | `1` | 输入框显示行数（拖动输入框底部灰条后自动保存），>1 时自动换行 |
 | `Style/HideInputGrip` | `false` | 隐藏输入框底部的拖拽灰条（仅隐藏外观，仍可拖动） |
+| `Style/GripCornerColor` | 空 | 右下角缩放手柄补角颜色（`#RRGGBB`）；空=自动取聊天框背景色，取不到则不补角 |
 
 说明：
 
@@ -196,7 +212,7 @@ Endpoint = "https://api.mymemory.translated.net/get"
 - **原文过长时**：如果原文本身在 `名字> ` 之后就换行了，译文自动改为顶格（不再悬挂缩进），避免双重缩进。
 - **聊天框缩放**：聊天框右下角有一个半透明把手，拖动改宽高，输入面板宽度随之变化；松手后尺寸写入配置，重启保留。
 
-### 3.8 反向翻译
+### 3.9 反向翻译
 
 在聊天输入框里输入文本后，按 **翻译键**（默认 `F7`，也是原版按键动作
 `SimpleTranslation_Translate Input`，可在 设置 → 按键 → Other 里改键），插件会把输入框
@@ -209,7 +225,7 @@ Endpoint = "https://api.mymemory.translated.net/get"
 - 最后一项支持自定义语言代码（如 `en-US`、`zh-CN`），写入
   `Translation/ReverseTargetLanguage` 并即时生效。
 
-### 3.9 自定义 HTTP 接口
+### 3.10 自定义 HTTP 接口
 
 ```toml
 [Translation]

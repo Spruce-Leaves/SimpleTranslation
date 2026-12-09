@@ -66,6 +66,7 @@ namespace SimpleTranslation
         public ConfigEntry<float> ChatHeight { get; }
         public ConfigEntry<int> InputLines { get; }
         public ConfigEntry<bool> HideInputGrip { get; }
+        public ConfigEntry<string> GripCornerColor { get; }
 
         public volatile bool ReloadRequested;
 
@@ -109,7 +110,8 @@ namespace SimpleTranslation
                     + "mymemory 免密钥（匿名 5000/天，填 Contact Email 后 50000/天）。",
                     "翻译接口", "翻译后端",
                     new AcceptableValueList<string>(
-                        "openai", "google", "deepl", "baidu", "tencent", "mymemory", "custom")));
+                        "indextranslate", "google", "mymemory", "deepl", "baidu", "tencent",
+                        "openai", "custom")));
 
             RequestIntervalMs = config.Bind("Translation", "RequestIntervalMs", 150,
                 Label("两条翻译请求之间的最小间隔（毫秒），用于避免触发接口限流。", "翻译接口", "请求间隔（毫秒）"));
@@ -241,6 +243,10 @@ namespace SimpleTranslation
 
             HideInputGrip = config.Bind("Style", "HideInputGrip", false,
                 Label("隐藏输入框底部的拖拽灰条（只隐藏外观，仍然可以拖动）。", "样式", "隐藏输入框拖拽条"));
+
+            GripCornerColor = config.Bind("Style", "GripCornerColor", "",
+                Label("右下角缩放手柄的补角颜色（#RRGGBB）。留空=自动从聊天框背景取色；"
+                    + "取不到时宁可不补角，避免在亮背景上出现深色方块。", "样式", "手柄补角颜色"));
 
             AttachReloadHandlers();
         }

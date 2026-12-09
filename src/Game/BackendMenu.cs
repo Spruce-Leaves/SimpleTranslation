@@ -27,20 +27,25 @@ namespace SimpleTranslation
         // VerticalLayout.
         private const float PanelWidth = 300f;
 
+        /// <summary>
+        /// Keyless/keyboard-free backends first (IndexTranslate, Google free
+        /// endpoint, MyMemory), then the ones that need an account/key.
+        /// </summary>
         internal static readonly string[] Ids =
         {
-            "openai", "google", "deepl", "baidu", "tencent", "mymemory", "custom",
+            "indextranslate", "google", "mymemory", "deepl", "baidu", "tencent", "openai", "custom",
         };
 
         private static readonly Dictionary<string, string> Captions =
             new Dictionary<string, string>
         {
-            { "openai", "OpenAI 兼容" },
-            { "google", "谷歌翻译" },
+            { "indextranslate", "IndexTranslate(免密钥免登录)" },
+            { "google", "谷歌翻译(免密钥免登录)" },
+            { "mymemory", "MyMemory(免密钥免登录)" },
             { "deepl", "DeepL" },
             { "baidu", "百度翻译" },
             { "tencent", "腾讯翻译" },
-            { "mymemory", "MyMemory（免密钥）" },
+            { "openai", "OpenAI 兼容" },
             { "custom", "自定义 HTTP" },
         };
 
