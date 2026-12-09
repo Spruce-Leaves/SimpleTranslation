@@ -48,16 +48,23 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Set while the corner grip is being dragged: the input splitter must
-        /// not keep forcing its own message-box height during that drag.
+        /// True while the corner grip owns the layout. The input splitter must
+        /// not re-assert its own message-box height meanwhile.
         /// </summary>
-        internal static float SuppressUntil;
+        internal static bool CornerDragging;
 
         /// <summary>
-        /// Set while the input splitter is being dragged: the corner grip must
-        /// not keep forcing its own message-box height during that drag.
+        /// True while the input splitter owns the layout. The corner grip must
+        /// not re-assert the saved box size meanwhile.
+        ///
+        /// These are plain flags on purpose: the old implementation used a
+        /// 0.5s "suppress until" window refreshed by OnDrag, but OnDrag only
+        /// fires while the pointer moves. Holding the mouse still past the
+        /// window let the other handle re-apply the OLD saved size, which
+        /// showed up as the box jumping a little while the button was still
+        /// down.
         /// </summary>
-        internal static float InputDraggingUntil;
+        internal static bool InputDragging;
 
         private static readonly Dictionary<MultiplayerChatScript, ChatInputHandle> Handles =
             new Dictionary<MultiplayerChatScript, ChatInputHandle>();
@@ -271,7 +278,7 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (Time.unscaledTime < ChatInputResize.SuppressUntil)
+            if (ChatInputResize.CornerDragging)
             {
                 return;
             }
@@ -302,8 +309,10 @@ namespace SimpleTranslation
         public void OnPointerDown(PointerEventData eventData)
         {
             _dragging = true;
-            ChatInputResize.SuppressUntil = 0f;
-            ChatInputResize.InputDraggingUntil = Time.unscaledTime + 0.5f;
+            // The two handles are mutually exclusive; clearing the other flag
+            // keeps a lost end-drag event from freezing both of them.
+            ChatInputResize.CornerDragging = false;
+            ChatInputResize.InputDragging = true;
             _startInputHeight = _inputPanel != null
                 ? _inputPanel.rect.height
                 : _inputBaseHeight;
@@ -335,13 +344,13 @@ namespace SimpleTranslation
                 ChatInputResize.MinLines,
                 ChatInputResize.MaxLines);
 
-            ChatInputResize.InputDraggingUntil = Time.unscaledTime + 0.5f;
             ApplyLines(lines);
         }
 
         public void OnEndDrag(PointerEventData eventData)
         {
             _dragging = false;
+            ChatInputResize.InputDragging = false;
 
             if (_settings == null)
             {
@@ -358,6 +367,10 @@ namespace SimpleTranslation
             {
                 // ignored
             }
+
+            // Re-apply with the committed line count right away so the box
+            // does not shift on the frame after release.
+            ApplyLines(_lastLines);
         }
 
         /// <summary>
@@ -537,6 +550,17 @@ namespace SimpleTranslation
                     _messageBaseTop - delta);
             }
 
+        }
+
+        private void OnDisable()
+        {
+            _dragging = false;
+            ChatInputResize.InputDragging = false;
+        }
+
+        private void OnDestroy()
+        {
+            ChatInputResize.InputDragging = false;
         }
 
         private static bool IsInputOverflowing(DraggableInputField field)

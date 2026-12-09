@@ -268,7 +268,9 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (Time.unscaledTime < ChatInputResize.InputDraggingUntil)
+            // Flag (not a timeout): while the input splitter is held the saved
+            // size is stale, so re-applying it mid-drag made the box jump.
+            if (ChatInputResize.InputDragging)
             {
                 return;
             }
@@ -332,9 +334,10 @@ namespace SimpleTranslation
 
             _dragging = true;
             // Stop the input splitter from re-asserting its own height while
-            // this drag owns the message box.
-            ChatInputResize.SuppressUntil = Time.unscaledTime + 0.5f;
-            ChatInputResize.InputDraggingUntil = 0f;
+            // this drag owns the message box. The two flags are mutually
+            // exclusive, so a lost end-drag event cannot freeze both.
+            ChatInputResize.InputDragging = false;
+            ChatInputResize.CornerDragging = true;
 
             // The rect height already had the input-row growth subtracted.
             // Drag against the configured base height instead, otherwise the
@@ -359,8 +362,6 @@ namespace SimpleTranslation
             var dx = (eventData.position.x - _startPointer.x) / scale;
             var dy = (eventData.position.y - _startPointer.y) / scale;
 
-            ChatInputResize.SuppressUntil = Time.unscaledTime + 0.5f;
-
             var reduction = ChatInputResize.GetHeightReduction();
             var minBase = Mathf.Max(
                 ChatPanelResize.MinHeight,
@@ -376,6 +377,7 @@ namespace SimpleTranslation
         public void OnEndDrag(PointerEventData eventData)
         {
             _dragging = false;
+            ChatInputResize.CornerDragging = false;
 
             if (_settings == null || _messagePanel == null)
             {
@@ -396,6 +398,19 @@ namespace SimpleTranslation
             {
                 // ignored
             }
+
+            ApplySize(SavedSize());
+        }
+
+        private void OnDisable()
+        {
+            _dragging = false;
+            ChatInputResize.CornerDragging = false;
+        }
+
+        private void OnDestroy()
+        {
+            ChatInputResize.CornerDragging = false;
         }
 
         private void ApplySize(Vector2 size)

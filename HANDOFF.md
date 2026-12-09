@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.1.4**，构建 `7b63b7a7`（124,928 字节）。
+> 最新：版本 **0.1.5**，构建 `41e4bb70`（124,928 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -165,7 +165,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
    初值 `-inf`，否则拖高时文本频闪。
 5. **两套 resize**：宽度归 `ChatPanelResize`（`ChatLayout.SetWidth`），高度/位置归
    `ChatInputResize`；共用 `ChatHeight`（1 行时高度）基准；拖动中各自 `_dragging` 跳过
-   `LateUpdate`，并用 `SuppressUntil`/`InputDraggingUntil` 互相抑制。
+   `LateUpdate`，并用静态 `InputDragging`/`CornerDragging` 互斥抑制。
+   **不能用「SupressUntil 时间戳」**：`OnDrag` 只在指针移动时触发，按住不动超过窗口后
+   另一侧会用**旧配置**重排，表现就是停住瞬间框体抖一下、变大/变小一点。两个标志在
+   `OnEndDrag`/`OnDisable`/`OnDestroy` 清除，`OnPointerDown` 互斥清对方，松手时立刻
+   `ApplyLines`/`ApplySize` 一次，避免松手后 1 帧位移。
 6. **`<line-indent>` 无效**：此 TMP 版本按异常单位解释；改为空格缩进 + 像素逐字符换行。
    系统消息（`PlayerName=null`）缩进为 0。
 7. **富文本占位符**：私用区字符 `\uE000/\uE001` 会被翻译服务删改、TMP 显示成豆腐块。
@@ -198,16 +202,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 
 ---
 
-## 6. 待实机验证（0.1.4）
+## 6. 待实机验证（0.1.5）
 
-1. 发送键是否变为正圆（应与左上角菜单/聊天/重开按钮同款），悬停/按下时不被样式打回方角；
-2. 缩放手柄三角的直角边是否完全贴合消息框右/下边（日志 `resize: grip offset=…`，x 应约等于背景
+1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
+2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
+3. 缩放手柄三角的直角边是否完全贴合消息框右/下边（日志 `resize: grip offset=…`，x 应约等于背景
    外扩量、y 为负）；
-3. 输入框从 1 行拖到多行，圆角半径是否保持不变（日志 `input bg: applied radius=20.0 … mult=…`，
+4. 输入框从 1 行拖到多行，圆角半径是否保持不变（日志 `input bg: applied radius=20.0 … mult=…`，
    多行时再看 `ppuMult` 是否仍等于该值）；
-4. 输入框滚动条只在文本溢出时出现，且多行溢出时能真正滚动；
-5. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
-6. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局。
+5. 输入框滚动条只在文本溢出时出现，且多行溢出时能真正滚动；
+6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
+7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局。
 
 ---
 
@@ -235,16 +240,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.0.9`–`0.1.1` | 翻译状态提示（红叉/报错/重试、渐隐环、红环）；失败提示移到译文行最左侧 |
 | `0.1.2` / `9914db31` | 蓝圈放大、滚动条仅溢出、发送键正圆、三角 4/3、程序化输入框圆角 |
 | `0.1.3` / `3d556b26` | HANDOFF 精简重写（392→228 行），合并重复坑位、清理过时待办 |
-| `0.1.4` / `7b63b7a7` | 发送键换程序化正圆（Simple）；手柄贴可见背景外角；输入框圆角固定 20 单位（最新） |
+| `0.1.4` / `7b63b7a7` | 发送键换程序化正圆（Simple）；手柄贴可见背景外角；输入框圆角固定 20 单位 |
+| `0.1.5` / `41e4bb70` | 拖动停住不再被旧配置覆盖（时间窗抑制改互斥标志），松手立即落地（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，124,928 字节，
-SHA256 `7b63b7a73253ad435c405984f843018d9f0ee5bb3216c6b33bcc348ae817180f`。
+SHA256 `41e4bb7000be0353949302c335a4dd8230f1878c23e0abcf8ead384ba22fd3e6`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.1.4，重点看发送键圆形与输入框多行时的圆角；
+1. 按第 6 节实机验证 0.1.5，重点看拖动停住是否静止、发送键圆形、多行输入框圆角；
 2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
 3. 稳定后更新 README 验证清单。
