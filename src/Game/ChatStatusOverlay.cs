@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Jundroo.Juicy.Widgets;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace SimpleTranslation
@@ -10,23 +11,35 @@ namespace SimpleTranslation
     /// <summary>
     /// Overlay icons for translation state:
     ///   - chat rows: nothing while translating; on failure a red cross plus a
-    ///     one-line error that can be clicked to retry;
+    ///     one-line error, placed where the translation itself would appear:
+    ///     below the original for bilingual, after "Name&gt; " for overwrite and
+    ///     in the translation bubble for bubble mode. Left click retries, right
+    ///     click copies the full error;
     ///   - reverse translation: a blue ring whose alpha fades from 100% to 10%
     ///     around the circumference, so rotation is visible; failures show an
     ///     equal-sized red ring instead.
     ///
     /// Views are parented to the chat row rect / language button rect, so they
-    /// follow scrolling, layout and the panel's visibility.
+    /// follow scrolling, layout and the panel's visibility. The error width is
+    /// recomputed every frame from the row width, so resizing the chat box (or
+    /// switching display mode) re-truncates the message instead of keeping a
+    /// fixed character count.
     /// </summary>
     internal static class ChatStatusOverlay
     {
         private static readonly Color Blue = new Color(0.32f, 0.66f, 1f, 1f);
         private static readonly Color Red = new Color(1f, 0.36f, 0.36f, 0.95f);
 
+        private const float CrossSize = 16f;
+        private const float LabelGap = 3f;
+        private const float RightMargin = 22f;
+
         private sealed class RowState
         {
             public bool Pending;
             public string Error;
+            public string Name;
+            public ChatTranslationMode Mode;
             public readonly List<Widget> Rows = new List<Widget>();
             public readonly List<RowView> Views = new List<RowView>();
         }
@@ -35,9 +48,15 @@ namespace SimpleTranslation
         {
             public Widget Row;
             public string Original;
-            public RectTransform Root;
+            public RectTransform IconRect;
             public Image Icon;
-            public GameObject ErrorRoot;
+            public RectTransform TextRect;
+            public TextMeshProUGUI Label;
+            public ErrorClickHandler Click;
+            public Button RowButton;
+            public string FullError;
+            public float LastWidth = float.NaN;
+            public ChatTranslationMode LastMode = (ChatTranslationMode)(-1);
         }
 
         private static readonly Dictionary<string, RowState> States =
@@ -50,6 +69,20 @@ namespace SimpleTranslation
         private static Sprite _ringSprite;
         private static Sprite _tailRingSprite;
         private static Sprite _crossSprite;
+
+        private static ChatTranslationMode _lastMode;
+        private static bool _modeKnown;
+
+        /// <summary>Failure text for a message, or null when it is not failed.</summary>
+        public static string GetError(string original)
+        {
+            if (string.IsNullOrEmpty(original))
+            {
+                return null;
+            }
+
+            return States.TryGetValue(original, out var state) ? state.Error : null;
+        }
 
         /// <summary>Marks a message as queued for translation (no icon shown).</summary>
         public static void SetPending(string original)
@@ -66,7 +99,7 @@ namespace SimpleTranslation
         }
 
         /// <summary>Called when a chat row widget has been created.</summary>
-        public static void Attach(Widget row, string original)
+        public static void Attach(Widget row, string original, string name)
         {
             if (row == null || row.Rect == null || string.IsNullOrEmpty(original))
             {
@@ -79,9 +112,14 @@ namespace SimpleTranslation
                 state.Rows.Add(row);
             }
 
+            if (!string.IsNullOrEmpty(name))
+            {
+                state.Name = name;
+            }
+
             if (!state.Pending && !string.IsNullOrEmpty(state.Error))
             {
-                CreateFailureView(row, original, state);
+                CreateView(row, original, state);
             }
         }
 
@@ -100,8 +138,8 @@ namespace SimpleTranslation
             }
         }
 
-        /// <summary>Translation failed: show the red cross and error line.</summary>
-        public static void Fail(string original, string error)
+        /// <summary>Translation failed: show the cross and error where the translation would be.</summary>
+        public static void Fail(string original, string error, ChatTranslationMode mode)
         {
             if (string.IsNullOrEmpty(original))
             {
@@ -111,11 +149,12 @@ namespace SimpleTranslation
             var state = GetState(original);
             state.Pending = false;
             state.Error = string.IsNullOrEmpty(error) ? "translation failed" : error;
+            state.Mode = mode;
             state.Rows.RemoveAll(row => row == null);
 
             for (var i = 0; i < state.Rows.Count; i++)
             {
-                CreateFailureView(state.Rows[i], original, state);
+                CreateView(state.Rows[i], original, state);
             }
         }
 
@@ -135,6 +174,64 @@ namespace SimpleTranslation
             service.Enqueue(original);
         }
 
+        /// <summary>
+        /// Per-frame upkeep: re-layout when the row width changes (the error is
+        /// truncated to the live chat width) and rebuild the views when the
+        /// display mode changes (the failure moves between row / bubble).
+        /// </summary>
+        public static void Tick()
+        {
+            var settings = SimpleTranslationPlugin.Settings;
+            var mode = settings != null ? settings.ResolveMode() : ChatTranslationMode.Overwrite;
+            var modeChanged = !_modeKnown || mode != _lastMode;
+            if (modeChanged)
+            {
+                _lastMode = mode;
+                _modeKnown = true;
+            }
+
+            foreach (var pair in States)
+            {
+                var state = pair.Value;
+                if (state.Pending || string.IsNullOrEmpty(state.Error))
+                {
+                    continue;
+                }
+
+                if (modeChanged && state.Mode != mode)
+                {
+                    state.Mode = mode;
+                    DestroyViews(state);
+                    for (var i = 0; i < state.Rows.Count; i++)
+                    {
+                        CreateView(state.Rows[i], pair.Key, state);
+                    }
+                }
+
+                for (var i = 0; i < state.Views.Count; i++)
+                {
+                    var view = state.Views[i];
+                    if (view.Row == null || view.Row.Rect == null)
+                    {
+                        continue;
+                    }
+
+                    if (Mathf.Abs(view.Row.Rect.rect.width - view.LastWidth) > 0.5f ||
+                        view.LastMode != state.Mode)
+                    {
+                        Layout(view, state);
+                    }
+                }
+            }
+
+            if (modeChanged)
+            {
+                // Bubble mode reads the failure from the state, so the tooltip
+                // has to be rebuilt when the mode changes.
+                ChatRowRegistry.ApplyAll();
+            }
+        }
+
         /// <summary>Drops rows/views whose widgets were destroyed.</summary>
         public static void Cleanup()
         {
@@ -142,7 +239,7 @@ namespace SimpleTranslation
             foreach (var pair in States)
             {
                 pair.Value.Rows.RemoveAll(row => row == null);
-                pair.Value.Views.RemoveAll(view => view.Root == null);
+                pair.Value.Views.RemoveAll(view => view.Row == null);
                 if (pair.Value.Rows.Count == 0 && pair.Value.Views.Count == 0)
                 {
                     dead.Add(pair.Key);
@@ -261,31 +358,70 @@ namespace SimpleTranslation
             return state;
         }
 
-        private static void CreateFailureView(Widget row, string original, RowState state)
+        private static RowView FindView(RowState state, Widget row)
         {
-            if (row == null || row.Rect == null)
+            for (var i = 0; i < state.Views.Count; i++)
+            {
+                if (state.Views[i].Row == row)
+                {
+                    return state.Views[i];
+                }
+            }
+
+            return null;
+        }
+
+        private static void CreateView(Widget row, string original, RowState state)
+        {
+            if (row == null || row.Rect == null || string.IsNullOrEmpty(state.Error))
             {
                 return;
             }
 
-            for (var i = 0; i < state.Views.Count; i++)
+            var view = FindView(state, row);
+            if (view == null)
             {
-                if (state.Views[i].Row == row && state.Views[i].Root != null)
+                view = new RowView
                 {
-                    return;
-                }
+                    Row = row,
+                    Original = original,
+                };
+                state.Views.Add(view);
             }
 
+            view.FullError = state.Error;
+
+            if (state.Mode == ChatTranslationMode.Bubble)
+            {
+                // Bubble mode shows the failure in the tooltip; the row only
+                // needs a click surface for retry / copy.
+                EnsureRowHandler(view);
+                view.LastWidth = row.Rect.rect.width;
+                view.LastMode = state.Mode;
+                return;
+            }
+
+            if (view.IconRect == null)
+            {
+                CreateIcon(view);
+            }
+
+            if (view.TextRect == null)
+            {
+                CreateLabel(view);
+            }
+
+            Layout(view, state);
+        }
+
+        private static void CreateIcon(RowView view)
+        {
             try
             {
                 var go = new GameObject("SimpleTranslationStatus");
                 var rect = go.AddComponent<RectTransform>();
-                rect.SetParent(row.Rect, false);
-                rect.anchorMin = new Vector2(0f, 0f);
-                rect.anchorMax = new Vector2(0f, 0f);
-                rect.pivot = new Vector2(0f, 0f);
-                rect.sizeDelta = new Vector2(16f, 16f);
-                rect.anchoredPosition = new Vector2(0f, 1f);
+                rect.SetParent(view.Row.Rect, false);
+                rect.sizeDelta = new Vector2(CrossSize, CrossSize);
 
                 var icon = go.AddComponent<Image>();
                 icon.sprite = CrossSprite;
@@ -294,56 +430,219 @@ namespace SimpleTranslation
 
                 var button = go.AddComponent<Button>();
                 button.targetGraphic = icon;
-                button.onClick.AddListener(() => Retry(original));
+                button.transition = Selectable.Transition.None;
+                button.onClick.AddListener(() => Retry(view.Original));
 
-                var view = new RowView
-                {
-                    Row = row,
-                    Original = original,
-                    Root = rect,
-                    Icon = icon,
-                };
-
-                ShowError(view, state);
-                state.Views.Add(view);
+                view.IconRect = rect;
+                view.Icon = icon;
             }
             catch (Exception ex)
             {
-                SimpleTranslationPlugin.DebugLog("status overlay: create failed: " + ex.Message);
+                SimpleTranslationPlugin.DebugLog("status overlay: icon failed: " + ex.Message);
             }
         }
 
-        private static void ShowError(RowView view, RowState state)
+        private static void CreateLabel(RowView view)
         {
-            if (view.ErrorRoot != null || view.Row == null || view.Row.Rect == null)
+            try
+            {
+                var go = new GameObject("SimpleTranslationError");
+                var rect = go.AddComponent<RectTransform>();
+                rect.SetParent(view.Row.Rect, false);
+                rect.sizeDelta = new Vector2(420f, CrossSize);
+
+                var text = go.AddComponent<TextMeshProUGUI>();
+                text.font = TMP_Settings.defaultFontAsset;
+                text.fontSize = 11f;
+                text.color = Red;
+                text.alignment = TextAlignmentOptions.MidlineLeft;
+                text.raycastTarget = true;
+                text.overflowMode = TextOverflowModes.Overflow;
+                text.textWrappingMode = TextWrappingModes.NoWrap;
+
+                var button = go.AddComponent<Button>();
+                button.targetGraphic = text;
+                button.transition = Selectable.Transition.None;
+                button.onClick.AddListener(() => Retry(view.Original));
+
+                var click = go.AddComponent<ErrorClickHandler>();
+                click.Error = view.FullError;
+                click.Label = text;
+
+                view.TextRect = rect;
+                view.Label = text;
+                view.Click = click;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog("status overlay: label failed: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Bubble mode has no in-row error text, so the whole row doubles as the
+        /// retry (left) / copy (right) surface.
+        /// </summary>
+        private static void EnsureRowHandler(RowView view)
+        {
+            try
+            {
+                var go = view.Row.gameObject;
+                var handler = go.GetComponent<ErrorClickHandler>();
+                if (handler == null)
+                {
+                    handler = go.AddComponent<ErrorClickHandler>();
+                }
+
+                handler.Error = view.FullError;
+                handler.Label = null;
+                view.Click = handler;
+
+                var button = go.GetComponent<Button>();
+                if (button == null)
+                {
+                    button = go.AddComponent<Button>();
+                    button.transition = Selectable.Transition.None;
+                }
+
+                button.onClick.RemoveAllListeners();
+                button.onClick.AddListener(() => Retry(view.Original));
+                view.RowButton = button;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog("status overlay: row handler failed: " + ex.Message);
+            }
+        }
+
+        private static void Layout(RowView view, RowState state)
+        {
+            if (view.Row == null || view.Row.Rect == null || state.Mode == ChatTranslationMode.Bubble)
             {
                 return;
             }
 
-            var go = new GameObject("SimpleTranslationError");
-            var rect = go.AddComponent<RectTransform>();
-            rect.SetParent(view.Row.Rect, false);
-            rect.anchorMin = new Vector2(0f, 0f);
-            rect.anchorMax = new Vector2(0f, 0f);
-            rect.pivot = new Vector2(0f, 0f);
-            rect.anchoredPosition = new Vector2(19f, 1f);
-            rect.sizeDelta = new Vector2(420f, 16f);
+            var textWidget = view.Row as TextWidget;
+            if (textWidget == null)
+            {
+                textWidget = view.Row.GetComponentInChildren<TextWidget>();
+            }
 
-            var text = go.AddComponent<TextMeshProUGUI>();
-            text.font = TMP_Settings.defaultFontAsset;
-            text.fontSize = 11f;
-            text.color = Red;
-            text.alignment = TextAlignmentOptions.MidlineLeft;
-            text.raycastTarget = true;
-            text.overflowMode = TextOverflowModes.Overflow;
-            text.textWrappingMode = TextWrappingModes.NoWrap;
-            text.text = Truncate(state.Error, 60);
+            if (!ChatDisplay.TryMeasure(textWidget, state.Name, view.Original, out var metrics))
+            {
+                return;
+            }
 
-            var button = go.AddComponent<Button>();
-            button.targetGraphic = text;
-            button.onClick.AddListener(() => Retry(view.Original));
+            var nameWraps = false;
+            var settings = SimpleTranslationPlugin.Settings;
+            if (settings != null && settings.NameWrapThreshold.Value > 0 &&
+                !string.IsNullOrEmpty(state.Name) &&
+                state.Name.Length > settings.NameWrapThreshold.Value)
+            {
+                nameWraps = true;
+            }
 
-            view.ErrorRoot = go;
+            float x;
+            float y;
+            switch (state.Mode)
+            {
+                case ChatTranslationMode.Bilingual:
+                    x = metrics.IndentPixels;
+                    y = metrics.OriginalLines * metrics.LineHeight;
+                    break;
+                default:
+                    if (nameWraps)
+                    {
+                        x = 0f;
+                        y = metrics.LineHeight;
+                    }
+                    else
+                    {
+                        x = metrics.NameWidth;
+                        y = 0f;
+                    }
+
+                    break;
+            }
+
+            var available = Mathf.Max(30f, metrics.LineWidth - x - RightMargin);
+
+            if (view.IconRect != null)
+            {
+                view.IconRect.anchorMin = new Vector2(0f, 1f);
+                view.IconRect.anchorMax = new Vector2(0f, 1f);
+                view.IconRect.pivot = new Vector2(0f, 1f);
+                view.IconRect.anchoredPosition = new Vector2(x, -y);
+            }
+
+            if (view.TextRect != null && view.Label != null)
+            {
+                var labelX = view.IconRect != null ? x + CrossSize + LabelGap : x;
+                var labelWidth = Mathf.Max(30f, available - (labelX - x));
+
+                view.TextRect.anchorMin = new Vector2(0f, 1f);
+                view.TextRect.anchorMax = new Vector2(0f, 1f);
+                view.TextRect.pivot = new Vector2(0f, 1f);
+                view.TextRect.anchoredPosition = new Vector2(labelX, -y);
+                view.TextRect.sizeDelta = new Vector2(labelWidth, CrossSize);
+
+                var fitted = Fit(view.Label, view.FullError, labelWidth);
+                if (!string.Equals(view.Label.text, fitted, StringComparison.Ordinal))
+                {
+                    view.Label.text = fitted;
+                }
+            }
+
+            if (view.Click != null)
+            {
+                view.Click.Error = view.FullError;
+            }
+
+            view.LastWidth = metrics.LineWidth;
+            view.LastMode = state.Mode;
+        }
+
+        /// <summary>
+        /// Fits the error to the live row width. Uses the label's own TMP so the
+        /// result matches exactly what is drawn (the chat box can be resized at
+        /// any time, so a fixed character count would overflow or leave a gap).
+        /// </summary>
+        private static string Fit(TMP_Text tmp, string text, float width)
+        {
+            if (tmp == null || string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+
+            text = text.Replace('\n', ' ').Replace('\r', ' ');
+            if (width <= 10f)
+            {
+                return "…";
+            }
+
+            if (tmp.GetPreferredValues(text, 0f, 0f).x <= width)
+            {
+                return text;
+            }
+
+            const string ellipsis = "…";
+            var low = 0;
+            var high = text.Length;
+            while (low < high)
+            {
+                var mid = (low + high + 1) / 2;
+                var candidate = text.Substring(0, mid) + ellipsis;
+                if (tmp.GetPreferredValues(candidate, 0f, 0f).x <= width)
+                {
+                    low = mid;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            return low > 0 ? text.Substring(0, low) + ellipsis : ellipsis;
         }
 
         private static void DestroyViews(RowState state)
@@ -351,29 +650,48 @@ namespace SimpleTranslation
             for (var i = 0; i < state.Views.Count; i++)
             {
                 var view = state.Views[i];
-                if (view.Root != null)
+                if (view.IconRect != null)
                 {
-                    UnityEngine.Object.Destroy(view.Root.gameObject);
+                    UnityEngine.Object.Destroy(view.IconRect.gameObject);
                 }
 
-                if (view.ErrorRoot != null)
+                if (view.TextRect != null)
                 {
-                    UnityEngine.Object.Destroy(view.ErrorRoot);
+                    UnityEngine.Object.Destroy(view.TextRect.gameObject);
                 }
+
+                RemoveRowHandler(view);
             }
 
             state.Views.Clear();
         }
 
-        private static string Truncate(string value, int max)
+        private static void RemoveRowHandler(RowView view)
         {
-            if (string.IsNullOrEmpty(value))
+            try
             {
-                return string.Empty;
-            }
+                if (view.Row == null)
+                {
+                    return;
+                }
 
-            value = value.Replace('\n', ' ').Replace('\r', ' ');
-            return value.Length <= max ? value : value.Substring(0, max) + "…";
+                var go = view.Row.gameObject;
+                if (view.RowButton != null)
+                {
+                    UnityEngine.Object.Destroy(view.RowButton);
+                    view.RowButton = null;
+                }
+
+                var handler = go.GetComponent<ErrorClickHandler>();
+                if (handler != null)
+                {
+                    UnityEngine.Object.Destroy(handler);
+                }
+            }
+            catch
+            {
+                // The row may already be gone.
+            }
         }
 
         private static Sprite RingSprite
@@ -518,6 +836,69 @@ namespace SimpleTranslation
             texture.SetPixels32(pixels);
             texture.Apply();
             return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+    }
+
+    /// <summary>
+    /// Right click copies the full failure text; left click is handled by the
+    /// Button on the same GameObject (retry).
+    /// </summary>
+    internal sealed class ErrorClickHandler : MonoBehaviour, IPointerClickHandler
+    {
+        public string Error;
+        public TextMeshProUGUI Label;
+
+        private string _restore;
+        private float _restoreAt;
+        private bool _pending;
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (eventData == null || eventData.button != PointerEventData.InputButton.Right)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(Error))
+            {
+                return;
+            }
+
+            try
+            {
+                GUIUtility.systemCopyBuffer = Error;
+                SimpleTranslationPlugin.DebugLog("status overlay: error copied to clipboard");
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog("status overlay: copy failed: " + ex.Message);
+            }
+
+            if (Label != null)
+            {
+                if (!_pending)
+                {
+                    _restore = Label.text;
+                }
+
+                _pending = true;
+                _restoreAt = Time.unscaledTime + 1.5f;
+                Label.text = "已复制到剪贴板";
+            }
+        }
+
+        private void Update()
+        {
+            if (!_pending || Time.unscaledTime < _restoreAt)
+            {
+                return;
+            }
+
+            _pending = false;
+            if (Label != null && _restore != null)
+            {
+                Label.text = _restore;
+            }
         }
     }
 

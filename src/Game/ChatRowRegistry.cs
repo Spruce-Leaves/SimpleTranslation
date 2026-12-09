@@ -110,12 +110,29 @@ namespace SimpleTranslation
             }
 
             Apply(entry);
-            ChatStatusOverlay.Attach(entry.Row, entry.Original);
+            ChatStatusOverlay.Attach(
+                entry.Row, entry.Original, ChatReflection.GetPlayerName(message));
         }
 
         public static void OnFailure(string original, string error)
         {
-            ChatStatusOverlay.Fail(original, error);
+            var settings = SimpleTranslationPlugin.Settings;
+            var mode = settings != null
+                ? settings.ResolveMode()
+                : ChatTranslationMode.Overwrite;
+
+            ChatStatusOverlay.Fail(original, error, mode);
+
+            // Bubble mode carries the failure in the tooltip, and the other
+            // modes need the row re-applied so the overlay can measure it.
+            for (var i = 0; i < Rows.Count; i++)
+            {
+                var row = Rows[i];
+                if (row.Row != null && Matches(row.Message, original))
+                {
+                    Apply(row);
+                }
+            }
         }
 
         public static void SetPreviewMessage(MultiplayerChatScript script, object message)
@@ -240,6 +257,15 @@ namespace SimpleTranslation
 
                 if (!string.IsNullOrEmpty(richText) && row.Text != null)
                 {
+                    // Bilingual failures draw the error on the translation line,
+                    // so leave an empty line there; otherwise the row stays one
+                    // line tall and the error would spill outside its rect.
+                    if (settings.ResolveMode() == ChatTranslationMode.Bilingual &&
+                        !string.IsNullOrEmpty(ChatStatusOverlay.GetError(row.Original)))
+                    {
+                        richText += "\n ";
+                    }
+
                     row.Text.RichText = richText;
                 }
             }

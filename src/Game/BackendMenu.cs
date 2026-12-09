@@ -22,6 +22,11 @@ namespace SimpleTranslation
     {
         private const int ImGuiWindowId = 0x53544C42;
 
+        // Canvas units; also used to centre the panel under the row it hangs
+        // from (VerticalLayout sizes the panel itself).
+        private const float PanelWidth = 300f;
+        private const float PanelHeight = 260f;
+
         internal static readonly string[] Ids =
         {
             "openai", "google", "deepl", "baidu", "tencent", "mymemory", "custom",
@@ -67,15 +72,21 @@ namespace SimpleTranslation
         /// </param>
         public static void Open(IWidgetContext context, object gravyBuilder)
         {
+            Open(
+                context,
+                gravyBuilder,
+                new Vector2(Screen.width * 0.5f, Screen.height * 0.4f));
+        }
+
+        /// <param name="screenPosition">
+        /// Top-left corner of the panel in screen pixels (top-left origin), so
+        /// the list can hang under the GravyMenu row that opened it.
+        /// </param>
+        public static void Open(IWidgetContext context, object gravyBuilder, Vector2 screenPosition)
+        {
             _gravyBuilder = gravyBuilder;
             CloseNative();
             _openImGui = false;
-
-            if (context == null || context.Root == null)
-            {
-                OpenImGuiFallback();
-                return;
-            }
 
             try
             {
@@ -94,7 +105,7 @@ namespace SimpleTranslation
                     return;
                 }
 
-                _panel = TryCreate(context, loadMethod);
+                _panel = TryCreate(context, loadMethod, screenPosition);
                 if (_panel == null)
                 {
                     SimpleTranslationPlugin.Log?.LogWarning(
@@ -116,11 +127,14 @@ namespace SimpleTranslation
             }
         }
 
-        private static Widget TryCreate(IWidgetContext context, MethodInfo loadMethod)
+        private static Widget TryCreate(
+            IWidgetContext context,
+            MethodInfo loadMethod,
+            Vector2 screenPosition)
         {
             try
             {
-                var element = XElement.Parse(BuildXml());
+                var element = XElement.Parse(BuildXml(screenPosition));
                 return loadMethod.Invoke(context, new object[] { element, context.Root }) as Widget;
             }
             catch (Exception ex)
@@ -305,17 +319,30 @@ namespace SimpleTranslation
             return string.IsNullOrEmpty(id) ? null : Caption(id);
         }
 
-        private static string BuildXml()
+        private static string BuildXml(Vector2 screenPosition)
         {
             var current = SimpleTranslationPlugin.Settings?.ResolveProviderId() ?? string.Empty;
+
+            // MiddleCenter anchor + offset from the screen centre, same
+            // convention as LanguageMenu. The caller passes the top-left corner
+            // of the panel, so add half the (estimated) panel size.
+            var canvas = SimpleTranslationPlugin.ChatCanvas;
+            var scale = canvas != null ? Mathf.Max(0.01f, canvas.scaleFactor) : 1f;
+            var centreX = screenPosition.x + PanelWidth * 0.5f * scale;
+            var centreY = screenPosition.y + PanelHeight * 0.5f * scale;
+            var offsetX = (centreX - Screen.width * 0.5f) / scale;
+            var offsetY = (Screen.height * 0.5f - centreY) / scale;
 
             var builder = new StringBuilder(4096);
             builder.Append("<Xml>");
             // Base stylesheet supplies the btn/btn-primary/btn-default classes.
             builder.Append("<Stylesheets><Stylesheet path=\"Xml/Styles\" /></Stylesheets>");
             builder.Append("<Widgets>");
-            builder.Append("<Empty id=\"simpletranslation-backendmenu\" anchor=\"MiddleCenter\" position=\"0 0\" width=\"300\" sizeFitter=\"Vertical\">");
-            builder.Append("<Image color=\"#000000D0\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
+            builder.Append("<Empty id=\"simpletranslation-backendmenu\" anchor=\"MiddleCenter\" position=\"")
+                .Append(Mathf.RoundToInt(offsetX)).Append(' ').Append(Mathf.RoundToInt(offsetY))
+                .Append("\" width=\"").Append(Mathf.RoundToInt(PanelWidth)).Append("\" sizeFitter=\"Vertical\">");
+            // 75% opaque black (BF = 191/255).
+            builder.Append("<Image color=\"#000000BF\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
             builder.Append("<VerticalLayout id=\"backend-list\" spacing=\"2\" padding=\"8\" anchor=\"TopStretch\" sizeFitter=\"Vertical\">");
             builder.Append("<Text text=\"翻译后端\" fontSize=\"18\" alignment=\"Center\" />");
 

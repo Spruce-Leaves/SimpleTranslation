@@ -101,6 +101,124 @@ namespace SimpleTranslation
         }
 
         /// <summary>
+        /// Pixel metrics of one chat row, used both by the bilingual layout and
+        /// by the failure overlay (which has to sit exactly on the translation
+        /// line).
+        /// </summary>
+        internal struct ChatLineMetrics
+        {
+            public float LineWidth;
+            public float LineHeight;
+            public float SpaceWidth;
+            public float NameWidth;
+            public int IndentSpaces;
+            public float IndentPixels;
+            public int OriginalLines;
+        }
+
+        /// <summary>
+        /// Measures the row with the same rules as <see cref="IndentAndWrap"/>:
+        /// name column width, space width, line height and how many lines the
+        /// original occupies (so the failure text can be placed on the line
+        /// below it).
+        /// </summary>
+        internal static bool TryMeasure(
+            TextWidget textWidget,
+            string name,
+            string original,
+            out ChatLineMetrics metrics)
+        {
+            metrics = default;
+            var tmp = textWidget != null ? textWidget.TextMeshPro : null;
+            var rect = textWidget != null ? textWidget.Rect : null;
+            if (tmp == null || rect == null)
+            {
+                return false;
+            }
+
+            var lineWidth = rect.rect.width;
+            if (lineWidth <= 20f)
+            {
+                return false;
+            }
+
+            var settings = SimpleTranslationPlugin.Settings;
+
+            var lineHeight = tmp.fontSize;
+            try
+            {
+                var font = tmp.font;
+                if (font != null && font.faceInfo.pointSize > 0f)
+                {
+                    lineHeight = tmp.fontSize *
+                        (font.faceInfo.lineHeight / font.faceInfo.pointSize);
+                }
+            }
+            catch
+            {
+                // Keep the font-size fallback.
+            }
+
+            if (lineHeight < 4f || lineHeight > 200f)
+            {
+                lineHeight = tmp.fontSize * 1.2f;
+            }
+
+            var spaceWidth = Mathf.Max(1f,
+                (tmp.GetPreferredValues("x  x", 0f, 0f).x -
+                 tmp.GetPreferredValues("xx", 0f, 0f).x) * 0.5f);
+            var nameWidth = string.IsNullOrEmpty(name)
+                ? 0f
+                : tmp.GetPreferredValues(name + ">", 0f, 0f).x + spaceWidth;
+
+            var originalWidth = string.IsNullOrEmpty(original)
+                ? 0f
+                : tmp.GetPreferredValues(original, 0f, 0f).x;
+
+            var explicitLines = 1;
+            if (!string.IsNullOrEmpty(original))
+            {
+                for (var i = 0; i < original.Length; i++)
+                {
+                    if (original[i] == '\n')
+                    {
+                        explicitLines++;
+                    }
+                }
+            }
+
+            var wrappedLines = originalWidth > 0f
+                ? Mathf.Max(1, Mathf.CeilToInt(originalWidth / lineWidth))
+                : 1;
+            var originalLines = explicitLines * wrappedLines;
+
+            var isServerMessage = string.IsNullOrEmpty(name);
+            var leftAlign = settings != null && settings.ChatLeftAlign.Value;
+            var indentPixels = isServerMessage || leftAlign ||
+                               originalWidth > lineWidth - nameWidth
+                ? 0f
+                : nameWidth;
+
+            var indentSpaces = Mathf.Clamp(
+                Mathf.FloorToInt(indentPixels / spaceWidth) - 2,
+                0,
+                80);
+
+            metrics = new ChatLineMetrics
+            {
+                LineWidth = lineWidth,
+                LineHeight = lineHeight,
+                SpaceWidth = spaceWidth,
+                NameWidth = nameWidth,
+                IndentSpaces = indentSpaces,
+                IndentPixels = indentSpaces * spaceWidth,
+                OriginalLines = originalLines,
+            };
+
+            return true;
+        }
+
+        /// <summary>
         /// Builds the final RichText for a chat row (or the preview) with a
         /// TMP-measured hanging indent: wrapped lines are indented by the pixel
         /// width of "Name&gt; " via the &lt;line-indent&gt; tag. If the original
@@ -183,48 +301,15 @@ namespace SimpleTranslation
             }
 
             var tmp = textWidget != null ? textWidget.TextMeshPro : null;
-            var lineWidth = textWidget != null && textWidget.Rect != null
-                ? textWidget.Rect.rect.width
-                : 0f;
-
-            if (tmp == null || lineWidth <= 20f)
+            if (tmp == null || !TryMeasure(textWidget, name, original, out var metrics))
             {
                 return translated;
             }
 
-            var nameWidth = tmp.GetPreferredValues((name ?? string.Empty) + ">", 0f, 0f).x;
-            // Leading/trailing single spaces get trimmed by TMP's preferred
-            // size calculation, so measure two spaces between letters and
-            // halve the difference instead.
-            var spaceWidth = Mathf.Max(1f,
-                (tmp.GetPreferredValues("x  x", 0f, 0f).x -
-                 tmp.GetPreferredValues("xx", 0f, 0f).x) * 0.5f);
-            nameWidth += spaceWidth;
-
-            var originalWidth = tmp.GetPreferredValues(original ?? string.Empty, 0f, 0f).x;
-
-            // Server messages carry no player name (ServerMessageFormat), so
-            // there is no name column to align with.
-            var isServerMessage = string.IsNullOrEmpty(name);
-
-            // If the original already wraps past the name column, translation is
-            // flush; otherwise indent by name + ">" + space.
-            var indentPixels = isServerMessage ||
-                               settings.ChatLeftAlign.Value ||
-                               originalWidth > lineWidth - nameWidth
-                ? 0f
-                : nameWidth;
-
-            // -1 kept the translated line one space narrower than the
-            // original message column; one more removes the extra space the
-            // player could see on unwrapped originals.
-            var indentSpaces = Mathf.Clamp(
-                Mathf.FloorToInt(indentPixels / spaceWidth) - 2,
-                0,
-                80);
-            var available = Mathf.Max(20f, lineWidth - indentSpaces * spaceWidth);
-
-            return WrapWithIndent(tmp, translated, available, indentSpaces);
+            // TryMeasure already mirrors this rule: server messages, left align
+            // and originals that wrap past the name column are flush.
+            var available = Mathf.Max(20f, metrics.LineWidth - metrics.IndentPixels);
+            return WrapWithIndent(tmp, translated, available, metrics.IndentSpaces);
         }
 
         private static string WrapWithIndent(
@@ -313,6 +398,14 @@ namespace SimpleTranslation
 
             var raw = ChatReflection.GetMessageText(message) ?? string.Empty;
             var original = StripTags(raw);
+
+            // Bubble mode keeps the original in the row, so the failure has to
+            // surface in the translation bubble.
+            var error = ChatStatusOverlay.GetError(raw);
+            if (mode == ChatTranslationMode.Bubble && !string.IsNullOrEmpty(error))
+            {
+                return "× 翻译失败：\n" + Truncate(StripTags(error), 600);
+            }
 
             if (mode == ChatTranslationMode.Overwrite)
             {

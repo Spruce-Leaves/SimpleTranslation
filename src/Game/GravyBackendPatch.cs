@@ -166,7 +166,82 @@ namespace SimpleTranslation
                 ? _parentProperty.GetValue(builder, null) as Widget
                 : null;
             var context = parent != null ? parent.Context : null;
-            BackendMenu.Open(context, builder);
+            BackendMenu.Open(context, builder, GetRowAnchor(builder));
+        }
+
+        /// <summary>
+        /// Top-left corner (screen pixels, top-left origin) of the provider row,
+        /// so the list opens under the row like a dropdown instead of in the
+        /// middle of the screen. Falls back to the mouse position and finally
+        /// to the screen centre.
+        /// </summary>
+        private static Vector2 GetRowAnchor(object builder)
+        {
+            try
+            {
+                var parent = _parentProperty != null
+                    ? _parentProperty.GetValue(builder, null) as Widget
+                    : null;
+                var rect = GetLastChildRect(parent);
+                if (rect != null)
+                {
+                    var corners = new Vector3[4];
+                    rect.GetWorldCorners(corners); // 0 = bottom-left, 1 = top-left
+                    var topLeft = RectTransformUtility.WorldToScreenPoint(null, corners[1]);
+                    var bottomLeft = RectTransformUtility.WorldToScreenPoint(null, corners[0]);
+                    return new Vector2(topLeft.x, Screen.height - bottomLeft.y + 2f);
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog(
+                    "backend picker: row anchor failed: " + ex.Message);
+            }
+
+            try
+            {
+                var mouse = Input.mousePosition; // bottom-left origin
+                if (mouse.x >= 0f && mouse.x <= Screen.width &&
+                    mouse.y >= 0f && mouse.y <= Screen.height &&
+                    (mouse.x > 0f || mouse.y > 0f))
+                {
+                    return new Vector2(mouse.x - 12f, Screen.height - mouse.y + 8f);
+                }
+            }
+            catch
+            {
+                // Active Input Handling may be the new Input System only.
+            }
+
+            return new Vector2(Screen.width * 0.5f, Screen.height * 0.4f);
+        }
+
+        /// <summary>The row MenuBuilder.Buttons just appended is the last child.</summary>
+        private static RectTransform GetLastChildRect(Widget parent)
+        {
+            if (parent == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var widgets = parent.Widgets;
+                if (widgets != null && widgets.Count > 0)
+                {
+                    var last = widgets[widgets.Count - 1];
+                    if (last != null && last.Rect != null)
+                    {
+                        return last.Rect;
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through to the parent rect.
+            }
+
+            return parent.Rect;
         }
 
         /// <summary>
