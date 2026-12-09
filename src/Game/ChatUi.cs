@@ -230,6 +230,21 @@ namespace SimpleTranslation
             }
         }
 
+        internal static RectTransform LangButtonRect
+        {
+            get { return _langButtonRect; }
+        }
+
+        public static void ShowReverseFailure(string error)
+        {
+            ChatStatusOverlay.ShowReverseFailure(_langButtonRect, error);
+        }
+
+        public static void HideReverseStatus()
+        {
+            ChatStatusOverlay.HideReverse();
+        }
+
         public static string ReadInput()
         {
             var input = GetInput();
@@ -254,6 +269,7 @@ namespace SimpleTranslation
             }
 
             SimpleTranslationPlugin.DebugLog("reverse translate input: '" + text + "'");
+            ChatStatusOverlay.ShowReverseSpinner(_langButtonRect);
             SimpleTranslationPlugin.Translations?.EnqueueReverse(text);
         }
 

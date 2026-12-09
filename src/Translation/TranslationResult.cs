@@ -7,12 +7,23 @@ namespace SimpleTranslation
         public readonly string Original;
         public readonly string Translation;
         public readonly bool IsReverse;
+        public readonly string Error;
 
-        public TranslationResult(string original, string translation, bool isReverse = false)
+        public TranslationResult(
+            string original,
+            string translation,
+            bool isReverse = false,
+            string error = null)
         {
             Original = original ?? string.Empty;
             Translation = translation ?? string.Empty;
             IsReverse = isReverse;
+            Error = error;
+        }
+
+        public bool IsFailure
+        {
+            get { return !string.IsNullOrEmpty(Error); }
         }
     }
 

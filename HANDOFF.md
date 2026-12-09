@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 用途：新会话接手本插件时的完整上下文。基于本仓库实际代码、实机日志和反编译结果整理。
-> 最后更新：2026-12-09，版本 `0.0.8`，构建 `6b1f7dbb`（113,664 字节）。
+> 最后更新：2026-12-09，版本 `0.0.9`，构建 `4c40aa80`（119,808 字节）。
 
 ---
 
@@ -23,7 +23,7 @@ SimplePlanes 2（BepInEx 5 / Harmony）聊天栏实时翻译插件，支持覆�
   `SimpleTranslation.csproj` 的 `<Version>`。
 - 每次版本更新都必须 `git commit` 一次，提交信息用一句话简述本次更改；
   提交前先 `./build.sh` 并确认 `build/SimpleTranslation.dll` 已更新。
-- 当前版本：**0.0.8**（对应构建 `6b1f7dbb`）。
+- 当前版本：**0.0.9**（对应构建 `4c40aa80`）。
 
 ---
 
@@ -150,7 +150,12 @@ SimpleTranslation/
 
 ## 3. 当前实现
 
-- **消息捕获**：patch `OnChatMessageReceived` Postfix → `Translations.Enqueue(text)`。
+- **消息捕获**：patch `OnChatMessageReceived` Postfix → `Translations.Enqueue(text)`；
+  `Enqueue` 返回是否真的入队，命中缓存或已在飞行中时不显示转圈。
+- **翻译状态**：`ChatStatusOverlay` 在聊天行右下角显示蓝色旋转圆环；失败改成红色小叉 +
+  一行截断报错，点叉或报错文本重试（`Enqueue` 重新入队）。反向翻译在 EN 按钮上叠加
+  同心圆环，失败变红圈，再按翻译键重试。`TranslationService` 失败时也会回传
+  `TranslationResult(Error=...)`。
 - **显示**：patch `FormatMessageRichText` Prefix → 替换 `message` 参数（覆盖/双语）。
 - **行回写**：patch `CreateMessageWidget` Postfix → `ChatRowRegistry.Add`（用 `Widget._widgets[0]`），
   译文到达后 `Apply` 重新生成 RichText（`BuildLayoutRichText`）。
@@ -311,6 +316,8 @@ SimpleTranslation/
 5. **输入框滚动条**：UGUI Scrollbar 已加，且只在行数 > 1 时绑定 `verticalScrollbar`；
    需确认多行溢出时能真正滚动。
 6. **GravyMenu 页面**：`简单翻译` 页 + 中文标签已加，需确认条目显示和保存。
+6.1 **翻译状态提示**：转圈/红叉/报错与反向按钮红圈为 0.0.9 新增，**待实机验证**位置、
+    点击重试和失败文案截断。
 7. **反向翻译**：F7 写回输入框已验证（日志 `[测试] => [Test]`）；语言面板/按钮位置待实机调。
 8. **原文自动换行时译文顶格**：已实现（`IndentAndWrap` 里比较原文宽与行宽）。
 9. **预览行**（`chat-preview`）布局：目前也走 `BuildLayoutRichText`，但行宽不同，视觉待确认。
@@ -356,10 +363,11 @@ SimpleTranslation/
 | `0.0.5` / `85df6299` | 发布前清理：移除反编译临时文件、脱敏本地路径、提交作者统一 |
 | `0.0.6` / `3ec4ce2c` | README 改为面向公众的客观语气，修正过时的版本/方法数/按钮位置/缩进说明 |
 | `0.0.7` / `1922f39c` | 许可证换成 PolyForm Noncommercial 1.0.0（CC BY-NC-SA 不适合软件），README 增加许可证章节 |
-| `0.0.8` / `6b1f7dbb` | 富文本占位符从私用区字符改为 `[[n]]`，修复名字颜色标签被翻成一串方块（最新） |
+| `0.0.8` / `6b1f7dbb` | 富文本占位符从私用区字符改为 `[[n]]`，修复名字颜色标签被翻成一串方块 |
+| `0.0.9` / `4c40aa80` | 新增翻译状态提示：蓝色转圈 / 红叉+报错单击重试 / 反向翻译按钮上的转圈与红圈（最新） |
 
-最新：版本 `0.0.8`，`build/SimpleTranslation.dll`，113,664 字节，
-SHA256 `6b1f7dbbc4ece7c0cb09bb4cc649cf29a58f8861547433529b67f27cc7dfcb02`。
+最新：版本 `0.0.9`，`build/SimpleTranslation.dll`，119,808 字节，
+SHA256 `4c40aa80cef653a1cf696fe20b524a4096173a4c1e9f70a70a8bbcc510e8627f`。
 
 ---
 

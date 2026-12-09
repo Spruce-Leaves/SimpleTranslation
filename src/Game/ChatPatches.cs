@@ -183,7 +183,12 @@ namespace SimpleTranslation
                     return;
                 }
 
-                SimpleTranslationPlugin.Translations?.Enqueue(ChatReflection.GetMessageText(message));
+                var text = ChatReflection.GetMessageText(message);
+                if (!string.IsNullOrEmpty(text) &&
+                    SimpleTranslationPlugin.Translations.Enqueue(text))
+                {
+                    ChatStatusOverlay.SetPending(text);
+                }
             }
             catch (Exception ex)
             {

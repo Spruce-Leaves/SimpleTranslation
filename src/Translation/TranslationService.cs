@@ -69,13 +69,18 @@ namespace SimpleTranslation
             public bool Reverse;
         }
 
-        public void Enqueue(string text)
+        /// <summary>
+        /// Queues a chat message. Returns false when it is already cached or the
+        /// same text is already in flight, so callers can avoid showing a
+        /// spinner that would never be cleared.
+        /// </summary>
+        public bool Enqueue(string text)
         {
-            EnqueueCore(text, null, false);
+            return EnqueueCore(text, null, false);
         }
 
         /// <summary>Translate the chat input box into ReverseTargetLanguage.</summary>
-        public void EnqueueReverse(string text)
+        public bool EnqueueReverse(string text)
         {
             var target = _config.ReverseTargetLanguage.Value;
             if (string.IsNullOrWhiteSpace(target))
@@ -83,19 +88,19 @@ namespace SimpleTranslation
                 target = "en-US";
             }
 
-            EnqueueCore(text, target.Trim(), true);
+            return EnqueueCore(text, target.Trim(), true);
         }
 
-        private void EnqueueCore(string text, string target, bool reverse)
+        private bool EnqueueCore(string text, string target, bool reverse)
         {
             if (_disposed || string.IsNullOrWhiteSpace(text))
             {
-                return;
+                return false;
             }
 
             if (!reverse && _cache.TryGet(text, out _))
             {
-                return;
+                return false;
             }
 
             lock (_inFlightLock)
@@ -103,11 +108,12 @@ namespace SimpleTranslation
                 var key = (reverse ? "R:" + target + ":" : string.Empty) + text;
                 if (!_inFlight.Add(key))
                 {
-                    return;
+                    return false;
                 }
             }
 
             _queue.Enqueue(new Request { Text = text, Target = target, Reverse = reverse });
+            return true;
         }
 
         public bool TryGet(string text, out string translation)
@@ -178,6 +184,15 @@ namespace SimpleTranslation
                         {
                             _cache.Set(request.Text, translation);
                         }
+                        else
+                        {
+                            // Reverse results are not cached, so drop the
+                            // in-flight marker to allow pressing the key again.
+                            lock (_inFlightLock)
+                            {
+                                _inFlight.Remove(inFlightKey);
+                            }
+                        }
 
                         _results.Enqueue(new TranslationResult(request.Text, translation, request.Reverse));
                         if (_config.LogRequests.Value)
@@ -191,15 +206,24 @@ namespace SimpleTranslation
                         {
                             _inFlight.Remove(inFlightKey);
                         }
+
+                        _results.Enqueue(new TranslationResult(
+                            request.Text, null, request.Reverse, "empty translation"));
                     }
                 }
                 catch (Exception ex)
                 {
+                    var message = ex is TranslationException
+                        ? ex.Message
+                        : ex.GetType().Name + ": " + ex.Message;
                     _log?.LogWarning("SimpleTranslation: translate failed: " + ex);
                     lock (_inFlightLock)
                     {
                         _inFlight.Remove(inFlightKey);
                     }
+
+                    _results.Enqueue(new TranslationResult(
+                        request.Text, null, request.Reverse, message));
                 }
 
                 var interval = Math.Max(0, _config.RequestIntervalMs.Value);

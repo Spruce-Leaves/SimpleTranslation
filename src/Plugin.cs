@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.0.8";
+        public const string PluginVersion = "0.0.9";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -135,9 +135,24 @@ namespace SimpleTranslation
         {
             try
             {
+                if (result.IsFailure)
+                {
+                    if (result.IsReverse)
+                    {
+                        ChatUi.ShowReverseFailure(result.Error);
+                    }
+                    else
+                    {
+                        ChatRowRegistry.OnFailure(result.Original, result.Error);
+                    }
+
+                    return;
+                }
+
                 if (result.IsReverse)
                 {
                     ChatUi.WriteInput(result.Translation);
+                    ChatUi.HideReverseStatus();
                     return;
                 }
 

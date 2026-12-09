@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>0.0.8</Version>
+    <Version>0.0.9</Version>
     <DebugType>portable</DebugType>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <SP2GameDir Condition="'$(SP2GameDir)' == '' and '$(SP2_GAME_DIR)' != ''">$(SP2_GAME_DIR)</SP2GameDir>

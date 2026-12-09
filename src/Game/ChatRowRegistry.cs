@@ -110,6 +110,12 @@ namespace SimpleTranslation
             }
 
             Apply(entry);
+            ChatStatusOverlay.Attach(entry.Row, entry.Original);
+        }
+
+        public static void OnFailure(string original, string error)
+        {
+            ChatStatusOverlay.Fail(original, error);
         }
 
         public static void SetPreviewMessage(MultiplayerChatScript script, object message)
@@ -145,6 +151,7 @@ namespace SimpleTranslation
                 Apply(row);
             }
 
+            ChatStatusOverlay.Succeed(original);
             ApplyPreview(original);
         }
 
@@ -193,6 +200,8 @@ namespace SimpleTranslation
                     Rows.RemoveAt(i);
                 }
             }
+
+            ChatStatusOverlay.Cleanup();
         }
 
         private static void Apply(ChatRow row)
