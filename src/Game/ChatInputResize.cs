@@ -218,6 +218,7 @@ namespace SimpleTranslation
         private float _lastLabelHeight = float.NegativeInfinity;
         private bool _dragging;
         private int _loggedLines = -1;
+        private bool _lastOverflow;
         private Image _gripImage;
         private float _lastLabelWidth = float.NegativeInfinity;
 
@@ -462,10 +463,19 @@ namespace SimpleTranslation
                         inputField.lineLimit = 0;
                     }
 
-                    var scrollbar = lines > 1 ? ChatUi.GetInputScrollbar() : null;
+                    // Scrolling/scrollbar only when the text actually
+                    // overflows the visible input area.
+                    var overflow = lines > 1 && IsInputOverflowing(inputField);
+                    var scrollbar = overflow ? ChatUi.GetInputScrollbar() : null;
                     if (inputField.verticalScrollbar != scrollbar)
                     {
                         inputField.verticalScrollbar = scrollbar;
+                    }
+
+                    if (overflow != _lastOverflow)
+                    {
+                        _lastOverflow = overflow;
+                        ChatUi.SetScrollbarVisible(overflow);
                     }
 
                     // One line: center the glyphs inside the row. Several
@@ -526,7 +536,23 @@ namespace SimpleTranslation
                     _messageBaseTop - delta);
             }
 
-            ChatUi.SetScrollbarVisible(lines > 1);
+        }
+
+        private static bool IsInputOverflowing(DraggableInputField field)
+        {
+            if (field == null)
+            {
+                return false;
+            }
+
+            var text = field.textComponent;
+            var viewport = field.textViewport;
+            if (text == null || viewport == null)
+            {
+                return false;
+            }
+
+            return text.preferredHeight > viewport.rect.height + 1f;
         }
     }
 }

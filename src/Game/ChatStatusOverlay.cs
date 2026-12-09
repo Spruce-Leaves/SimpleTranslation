@@ -234,8 +234,10 @@ namespace SimpleTranslation
             rect.SetParent(buttonRect, false);
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
+            // Slightly larger than the button: the ring's stroke should reach
+            // the button's outer edge instead of sitting a few pixels inside.
+            rect.offsetMin = new Vector2(-2f, -2f);
+            rect.offsetMax = new Vector2(2f, 2f);
 
             _reverseRoot = rect;
             _reverseIcon = go.AddComponent<Image>();
@@ -436,7 +438,7 @@ namespace SimpleTranslation
                     var dx = x - radius + 0.5f;
                     var dy = y - radius + 0.5f;
                     var distance = Mathf.Sqrt(dx * dx + dy * dy);
-                    var inside = distance <= radius - 1f && distance >= inner;
+                    var inside = distance <= radius - 0.5f && distance >= inner;
                     pixels[y * size + x] = inside
                         ? new Color32(255, 255, 255, 255)
                         : new Color32(255, 255, 255, 0);
@@ -467,7 +469,7 @@ namespace SimpleTranslation
                     var dx = x - radius + 0.5f;
                     var dy = y - radius + 0.5f;
                     var distance = Mathf.Sqrt(dx * dx + dy * dy);
-                    if (distance > radius - 1f || distance < inner)
+                    if (distance > radius - 0.5f || distance < inner)
                     {
                         pixels[y * size + x] = new Color32(255, 255, 255, 0);
                         continue;

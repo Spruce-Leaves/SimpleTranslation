@@ -20,6 +20,7 @@ namespace SimpleTranslation
         private static Scrollbar _inputScrollbar;
         private static RectTransform _langButtonRect;
         private static RectTransform _sendButtonRect;
+        private static Vector2 _sendButtonSize = new Vector2(40f, 40f);
 
         /// <summary>Right inset that keeps the text clear of both buttons.</summary>
         internal const int DesiredRightPadding = 100;
@@ -115,15 +116,22 @@ namespace SimpleTranslation
         /// </summary>
         public static void EnsureFloatingButtons()
         {
-            EnsurePinned(_langButtonRect);
-            EnsurePinned(_sendButtonRect);
+            EnsurePinned(_langButtonRect, new Vector2(40f, 40f));
+            EnsurePinned(_sendButtonRect, _sendButtonSize);
         }
 
-        private static void EnsurePinned(RectTransform rect)
+        private static void EnsurePinned(RectTransform rect, Vector2 size)
         {
             if (rect == null)
             {
                 return;
+            }
+
+            // Style passes can shrink the button (it used to turn into a
+            // squashed ellipse); force the original square size back.
+            if (Vector2.Distance(rect.sizeDelta, size) > 0.1f)
+            {
+                rect.sizeDelta = size;
             }
 
             var anchor = new Vector2(1f, 1f);
@@ -193,10 +201,11 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// The input row grows downward when the player drags it taller. Its
-        /// background is a plain Image (Simple), so the rounded corners scale
-        /// with the height and turn the row into a pill. Switch it to Sliced
-        /// so the 9-slice border keeps the original corner radius.
+        /// Replaces the input background texture with a procedurally drawn
+        /// rounded rectangle. The native sprite's 9-slice border (128px) is
+        /// larger than the row itself, so Unity compresses it and the corners
+        /// grow with the height (the "pill" effect). The generated sprite uses
+        /// a fixed 20px border, keeping the corner radius constant.
         /// </summary>
         private static void PrepareInputBackground()
         {
@@ -208,26 +217,65 @@ namespace SimpleTranslation
                 return;
             }
 
-            var sprite = background.sprite;
-            var border = sprite != null ? sprite.border : Vector4.zero;
             SimpleTranslationPlugin.DebugLog(
-                "input bg: type=" + background.type + " border=" + border);
+                "input bg: type=" + background.type
+                + " color=" + background.color
+                + " sprite=" + (background.sprite != null ? background.sprite.name : "null"));
 
-            if (sprite != null && border != Vector4.zero)
+            var rounded = CreateRoundedRectSprite();
+            if (rounded == null)
             {
-                background.type = Image.Type.Sliced;
+                return;
+            }
 
-                // Sliced border defaults to the raw sprite pixels (128 here).
-                // When the row is shorter than the border, Unity compresses it
-                // and the corner radius grows with the row; scaling the border
-                // to the one-line radius keeps the corners constant.
-                var radius = Mathf.Min(12f, Mathf.Min(border.x, border.y));
-                if (radius > 0.5f)
+            background.sprite = rounded;
+            background.type = Image.Type.Sliced;
+            background.pixelsPerUnitMultiplier = 1f;
+            background.preserveAspect = false;
+        }
+
+        private static Sprite CreateRoundedRectSprite()
+        {
+            const int size = 64;
+            const int radius = 20;
+
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                name = "SimpleTranslationRoundedRect",
+            };
+
+            var pixels = new Color32[size * size];
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
                 {
-                    background.pixelsPerUnitMultiplier =
-                        Mathf.Max(1f, border.x / radius);
+                    var fx = x + 0.5f;
+                    var fy = y + 0.5f;
+                    var cx = Mathf.Clamp(fx, radius, size - radius);
+                    var cy = Mathf.Clamp(fy, radius, size - radius);
+                    var dx = fx - cx;
+                    var dy = fy - cy;
+                    var inside = dx * dx + dy * dy <= (radius - 0.5f) * (radius - 0.5f);
+                    pixels[y * size + x] = inside
+                        ? new Color32(255, 255, 255, 255)
+                        : new Color32(255, 255, 255, 0);
                 }
             }
+
+            texture.SetPixels32(pixels);
+            texture.Apply();
+
+            var border = new Vector4(radius, radius, radius, radius);
+            return Sprite.Create(
+                texture,
+                new Rect(0f, 0f, size, size),
+                new Vector2(0.5f, 0.5f),
+                100f,
+                0,
+                SpriteMeshType.FullRect,
+                border);
         }
 
         internal static RectTransform LangButtonRect
@@ -359,6 +407,11 @@ namespace SimpleTranslation
                 // Keep the native x (the send button stays the right-most
                 // control); only pin it to the top edge.
                 var sendX = sendRect.anchoredPosition.x;
+                _sendButtonSize = sendRect.sizeDelta;
+                if (_sendButtonSize.x < 8f || _sendButtonSize.y < 8f)
+                {
+                    _sendButtonSize = new Vector2(40f, 40f);
+                }
 
                 // Drop the anchor/position entries so a style refresh cannot
                 // yank the button back to MiddleRight and force a relayout.

@@ -94,7 +94,7 @@ namespace SimpleTranslation
                 rect.anchorMin = new Vector2(1f, 0f);
                 rect.anchorMax = new Vector2(1f, 0f);
                 rect.pivot = new Vector2(1f, 0f);
-                rect.sizeDelta = new Vector2(22f, 22f);
+                rect.sizeDelta = new Vector2(30f, 30f); // 4/3 of the old 22px grip
                 rect.anchoredPosition = Vector2.zero; // right-angle sides flush with the panel edges
 
                 var image = go.AddComponent<Image>();
@@ -144,7 +144,7 @@ namespace SimpleTranslation
         /// </summary>
         private static Sprite CreateTriangleSprite()
         {
-            const int size = 24;
+            const int size = 32;
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
                 filterMode = FilterMode.Bilinear,
