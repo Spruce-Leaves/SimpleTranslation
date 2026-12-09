@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Jundroo.Juicy.Widgets;
 using TMPro;
@@ -279,11 +279,11 @@ namespace SimpleTranslation
                 var go = new GameObject("SimpleTranslationStatus");
                 var rect = go.AddComponent<RectTransform>();
                 rect.SetParent(row.Rect, false);
-                rect.anchorMin = new Vector2(1f, 0f);
-                rect.anchorMax = new Vector2(1f, 0f);
-                rect.pivot = new Vector2(1f, 0f);
+                rect.anchorMin = new Vector2(0f, 0f);
+                rect.anchorMax = new Vector2(0f, 0f);
+                rect.pivot = new Vector2(0f, 0f);
                 rect.sizeDelta = new Vector2(16f, 16f);
-                rect.anchoredPosition = new Vector2(-2f, 2f);
+                rect.anchoredPosition = new Vector2(0f, 1f);
 
                 var icon = go.AddComponent<Image>();
                 icon.sprite = CrossSprite;
@@ -321,10 +321,10 @@ namespace SimpleTranslation
             var go = new GameObject("SimpleTranslationError");
             var rect = go.AddComponent<RectTransform>();
             rect.SetParent(view.Row.Rect, false);
-            rect.anchorMin = new Vector2(1f, 0f);
-            rect.anchorMax = new Vector2(1f, 0f);
-            rect.pivot = new Vector2(1f, 0f);
-            rect.anchoredPosition = new Vector2(-22f, 1f);
+            rect.anchorMin = new Vector2(0f, 0f);
+            rect.anchorMax = new Vector2(0f, 0f);
+            rect.pivot = new Vector2(0f, 0f);
+            rect.anchoredPosition = new Vector2(19f, 1f);
             rect.sizeDelta = new Vector2(420f, 16f);
 
             var text = go.AddComponent<TextMeshProUGUI>();
@@ -334,6 +334,7 @@ namespace SimpleTranslation
             text.alignment = TextAlignmentOptions.MidlineLeft;
             text.raycastTarget = true;
             text.overflowMode = TextOverflowModes.Overflow;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
             text.text = Truncate(state.Error, 60);
 
             var button = go.AddComponent<Button>();

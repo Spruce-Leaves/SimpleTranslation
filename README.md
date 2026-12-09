@@ -15,7 +15,7 @@ SimplePlanes 2 聊天栏实时翻译插件（BepInEx 5 / Harmony）。
 | `bilingual` | 原文 + 分隔符 + 译文（默认换行，两行对照） | 无 |
 | `bubble` | 保持原文 | 显示译文 |
 
-翻译失败时，消息右下角会显示红色小叉和一行错误信息，点击小叉或错误文字即可重试。
+翻译失败时，译文行最左侧会显示红色小叉，后面跟一行错误信息（超长截断、不换行），点击小叉或错误文字即可重试。
 反向翻译时 EN 语言按钮上会出现一个透明度从 100% 渐隐到 10% 的蓝色圆环，失败变成一圈
 红环，再按一次翻译键即可重试。
 
@@ -260,7 +260,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.1.0 loaded.
+   SimpleTranslation 0.1.1 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
