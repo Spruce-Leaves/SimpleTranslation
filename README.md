@@ -72,6 +72,7 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `General/TargetLanguage` | `auto` | `auto` = 跟随游戏/系统语言；也可写 `zh-CN`、`zh-TW`、`en`、`ja` 等 |
 | `General/BilingualSeparator` | `\n` | 双语模式的分隔符；`\n` 为换行，`\t` 为制表符 |
 | `Translation/Provider` | `openai` | `openai` / `google` / `deepl` / `baidu` / `tencent` / `mymemory` / `custom` |
+| `Translation/BackendPicker` | `true` | GravyMenu 里翻译后端是否用点击展开的列表；`false`=原版 Spinner 循环 |
 | `Translation/Proxy` | `""` | 可选 HTTP 代理，如 `http://127.0.0.1:7890`；留空=跟随系统代理 |
 | `Translation/RequestIntervalMs` | `150` | 两条请求之间的最小间隔，避免限流 |
 | `Translation/TimeoutSeconds` | `12` | 单次请求超时 |

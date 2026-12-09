@@ -16,6 +16,7 @@ namespace SimpleTranslation
         public ConfigEntry<string> Hotkey { get; }
 
         public ConfigEntry<string> Provider { get; }
+        public ConfigEntry<bool> BackendPicker { get; }
         public ConfigEntry<int> RequestIntervalMs { get; }
         public ConfigEntry<int> TimeoutSeconds { get; }
         public ConfigEntry<int> MaxRetries { get; }
@@ -97,6 +98,10 @@ namespace SimpleTranslation
                 Label("回退物理键（Unity KeyCode 名称）。设置窗口热键已注册成原版按键动作 "
                     + "SimpleTranslation_ToggleSettings，在 设置 → 按键 → Other 里改键即可；"
                     + "这项只在原版按键注入失败时作为兜底。", "界面", "兜底热键"));
+
+            BackendPicker = config.Bind("Translation", "BackendPicker", true,
+                Label("GravyMenu 里的翻译后端改为点击展开的列表；关闭后回到原版 Spinner 循环切换。",
+                    "翻译接口", "后端下拉框"));
 
             Provider = config.Bind("Translation", "Provider", "openai",
                 WithOptions(

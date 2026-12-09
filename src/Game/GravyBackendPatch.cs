@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Reflection;
 using BepInEx.Configuration;
 using HarmonyLib;
@@ -79,16 +80,21 @@ namespace SimpleTranslation
 
         private static bool TryInstall()
         {
+            var watch = Stopwatch.StartNew();
             try
             {
-                _configTabType = AccessTools.TypeByName("GravyMenu.ConfigTab");
+                // Assembly.GetType per loaded assembly: AccessTools.TypeByName
+                // builds an all-assembly type cache on first use, which costs
+                // ~12s on this game and also hits other plugins (the war-thunder
+                // UI page froze the same way).
+                _configTabType = FindType("GravyMenu.ConfigTab");
                 if (_configTabType == null)
                 {
                     return false;
                 }
 
-                _builderType = AccessTools.TypeByName("GravyMenu.MenuBuilder");
-                _panelType = AccessTools.TypeByName("GravyMenu.GravyPanelScript");
+                _builderType = FindType("GravyMenu.MenuBuilder");
+                _panelType = FindType("GravyMenu.GravyPanelScript");
                 var addEntry = AccessTools.Method(_configTabType, "AddEntry");
                 _textMethod = AccessTools.Method(_builderType, "Text");
                 _parentProperty = AccessTools.Property(_builderType, "Parent");
@@ -96,7 +102,8 @@ namespace SimpleTranslation
                     ? AccessTools.Method(_panelType, "Rebuild", Type.EmptyTypes)
                     : null;
 
-                if (addEntry == null || _textMethod == null || _parentProperty == null)
+                if (_builderType == null || _panelType == null ||
+                    addEntry == null || _textMethod == null || _parentProperty == null)
                 {
                     SimpleTranslationPlugin.DebugLog(
                         "backend picker: GravyMenu members missing (AddEntry/Text/Parent)");
@@ -109,7 +116,8 @@ namespace SimpleTranslation
                 _harmony.Patch(addEntry, prefix: new HarmonyMethod(prefix));
 
                 SimpleTranslationPlugin.Log?.LogInfo(
-                    "SimpleTranslation: patched GravyMenu.ConfigTab.AddEntry (provider dropdown).");
+                    "SimpleTranslation: patched GravyMenu.ConfigTab.AddEntry (provider dropdown, "
+                    + watch.ElapsedMilliseconds + "ms).");
                 return true;
             }
             catch (Exception ex)
@@ -137,9 +145,23 @@ namespace SimpleTranslation
                 return true;
             }
 
+            if (!settings.BackendPicker.Value)
+            {
+                return true;
+            }
+
             try
             {
+                var watch = Stopwatch.StartNew();
                 DrawBackendRow(__0);
+                watch.Stop();
+                if (watch.ElapsedMilliseconds >= 50)
+                {
+                    SimpleTranslationPlugin.Log?.LogInfo(
+                        "SimpleTranslation: backend picker row took "
+                        + watch.ElapsedMilliseconds + "ms");
+                }
+
                 return false;
             }
             catch (Exception ex)
@@ -213,6 +235,46 @@ namespace SimpleTranslation
                 : null;
             var context = parent != null ? parent.Context : null;
             BackendMenu.Open(context, builder, GetRowAnchor());
+        }
+
+        /// <summary>
+        /// Looks a type up per loaded assembly with Assembly.GetType. Avoids
+        /// AccessTools.TypeByName, whose first call builds a cache over every
+        /// type of every assembly (~12s here).
+        /// </summary>
+        private static Type FindType(string fullName)
+        {
+            try
+            {
+                var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+                for (var i = 0; i < assemblies.Length; i++)
+                {
+                    var assembly = assemblies[i];
+                    if (assembly == null)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        var type = assembly.GetType(fullName, false, false);
+                        if (type != null)
+                        {
+                            return type;
+                        }
+                    }
+                    catch
+                    {
+                        // Dynamic/reflection-only assemblies may throw.
+                    }
+                }
+            }
+            catch
+            {
+                // ignored
+            }
+
+            return null;
         }
 
         /// <summary>

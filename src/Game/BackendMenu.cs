@@ -23,10 +23,9 @@ namespace SimpleTranslation
     {
         private const int ImGuiWindowId = 0x53544C42;
 
-        // Canvas units; also used to centre the panel under the row it hangs
-        // from (VerticalLayout sizes the panel itself).
+        // Canvas units; the panel width is fixed, its height is sized by the
+        // VerticalLayout.
         private const float PanelWidth = 300f;
-        private const float PanelHeight = 236f;
 
         internal static readonly string[] Ids =
         {
@@ -366,15 +365,14 @@ namespace SimpleTranslation
         {
             var current = SimpleTranslationPlugin.Settings?.ResolveProviderId() ?? string.Empty;
 
-            // MiddleCenter anchor + offset from the screen centre, same
-            // convention as LanguageMenu. The caller passes the top-left corner
-            // of the panel, so add half the (estimated) panel size.
+            // MiddleCenter anchor: the widget's pivot is top-left, so the
+            // position is the panel's top-left corner measured from the screen
+            // centre (same convention as LanguageMenu). Adding half the panel
+            // size here shifted the list down by ~120px.
             var canvas = SimpleTranslationPlugin.ChatCanvas;
             var scale = canvas != null ? Mathf.Max(0.01f, canvas.scaleFactor) : 1f;
-            var centreX = screenPosition.x + PanelWidth * 0.5f * scale;
-            var centreY = screenPosition.y + PanelHeight * 0.5f * scale;
-            var offsetX = (centreX - Screen.width * 0.5f) / scale;
-            var offsetY = (Screen.height * 0.5f - centreY) / scale;
+            var offsetX = (screenPosition.x - Screen.width * 0.5f) / scale;
+            var offsetY = (Screen.height * 0.5f - screenPosition.y) / scale;
 
             var builder = new StringBuilder(4096);
             builder.Append("<Xml>");

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Jundroo.Juicy.Widgets;
 using TMPro;
@@ -339,39 +339,55 @@ namespace SimpleTranslation
             return state;
         }
 
+        private const string ClickName = "SimpleTranslationErrorClick";
+
         /// <summary>
         /// Failed rows become the click surface: left click retries, right click
-        /// copies the full error. The visual (cross + text) lives in the row's
-        /// rich text, so this only adds the handlers.
+        /// copies the full error. A transparent UGUI Image is stretched over the
+        /// row on top of the text (a Button on the row object itself was flaky
+        /// because the TMP text also raycasts and the events raced).
         /// </summary>
         private static void EnsureHandler(Widget row, string original, string error)
         {
-            if (row == null)
+            if (row == null || row.Rect == null)
             {
                 return;
             }
 
             try
             {
-                var go = row.gameObject;
-                var handler = go.GetComponent<ErrorClickHandler>();
-                if (handler == null)
+                var existing = row.Rect.Find(ClickName);
+                if (existing != null)
                 {
-                    handler = go.AddComponent<ErrorClickHandler>();
+                    var old = existing.GetComponent<ErrorClickHandler>();
+                    if (old != null)
+                    {
+                        old.Error = error;
+                        return;
+                    }
                 }
 
+                var go = new GameObject(ClickName);
+                var rect = go.AddComponent<RectTransform>();
+                rect.SetParent(row.Rect, false);
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = Vector2.zero;
+                rect.offsetMax = Vector2.zero;
+                rect.SetAsLastSibling();
+
+                var image = go.AddComponent<Image>();
+                image.color = new Color(0f, 0f, 0f, 0.002f);
+                image.raycastTarget = true;
+
+                var button = go.AddComponent<Button>();
+                button.targetGraphic = image;
+                button.transition = Selectable.Transition.None;
+                button.onClick.AddListener(() => Retry(original));
+
+                var handler = go.AddComponent<ErrorClickHandler>();
                 handler.Error = error;
                 handler.Label = null;
-
-                var button = go.GetComponent<Button>();
-                if (button == null)
-                {
-                    button = go.AddComponent<Button>();
-                    button.transition = Selectable.Transition.None;
-                }
-
-                button.onClick.RemoveAllListeners();
-                button.onClick.AddListener(() => Retry(original));
             }
             catch (Exception ex)
             {
@@ -384,24 +400,17 @@ namespace SimpleTranslation
             for (var i = 0; i < state.Rows.Count; i++)
             {
                 var row = state.Rows[i];
-                if (row == null)
+                if (row == null || row.Rect == null)
                 {
                     continue;
                 }
 
                 try
                 {
-                    var go = row.gameObject;
-                    var button = go.GetComponent<Button>();
-                    if (button != null)
+                    var child = row.Rect.Find(ClickName);
+                    if (child != null)
                     {
-                        UnityEngine.Object.Destroy(button);
-                    }
-
-                    var handler = go.GetComponent<ErrorClickHandler>();
-                    if (handler != null)
-                    {
-                        UnityEngine.Object.Destroy(handler);
+                        UnityEngine.Object.Destroy(child.gameObject);
                     }
                 }
                 catch

@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.2.1**，构建 `2cdf9fd8`（143,360 字节）。
+> 最新：版本 **0.2.2**，构建 `4ba84b28`（144,896 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -150,7 +150,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   反射 patch `ConfigTab.AddEntry`，用 `MenuBuilder.Text` 画一行「翻译后端　xxx ▾」并在其上
   叠 UGUI 点击层（**不用 `Buttons`**：它首次调用会触发 GravyMenu 控件工厂 ≈12s），点击打开
   原生面板 `BackendMenu`（7 个后端、无标题、当前项高亮、程序化不透明黑底、IMGUI 兜底）。
-  面板锚点 x = 该行左边缘、y = 鼠标位置；选中后写配置并重建菜单。
+  面板锚点 x = 该行左边缘、y = 鼠标位置；面板 pivot 是 (0,1)，`position` 直接就是左上角
+  （不要再加半个面板高度，否则会低 ~120px）。`Translation/BackendPicker=false` 可回到原版
+  Spinner。选中后写配置并重建菜单。
 
 ---
 
@@ -217,18 +219,24 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 15. **F9 冲突**：F9 是游戏隐藏 UI，改用原版按键动作。
 16. **IMGUI 无中文**：设置窗/回退菜单用英文标签；原生面板用 TMP（有中文 fallback）。
 17. **装错目录**：见第 1 节；日志 `Loading [SimpleTranslation]` 是唯一判据。
-18. **GravyMenu 的 Spinner / Buttons**：`AcceptableValueList` 只渲染成 next() 按钮，7 个后端
-    点不过来。GravyMenu 是可选依赖、编译期不能引用 → 全反射 + Harmony patch `ConfigTab.AddEntry`。
-    **不要用 `MenuBuilder.Buttons`**：它走 GravyMenu 的控件工厂（`CreateWidget` 建 Row+Button），
-    本版本首次调用约 **12s**——战雷式UI 战绩页同样卡 12s，冷加载一次后缓存。改用
-    `MenuBuilder.Text` 一行 + 自己叠 UGUI Button 作点击面。选中后 `GravyPanelScript.Rebuild()`。
-    GravyMenu 未加载时每 2 秒重试、15 次后放弃（保留原 Spinner）。
+18. **GravyMenu 的 Spinner / 冷加载 12s**：`AcceptableValueList` 只渲染成 next() 按钮，7 个
+    后端点不过来。GravyMenu 是可选依赖、编译期不能引用 → 全反射 + Harmony patch
+    `ConfigTab.AddEntry`。
+    **冷加载 12s 的真凶是 `AccessTools.TypeByName`**：它首次调用会构建「所有程序集的所有类型」
+    缓存，本游戏上约 12s；战雷式UI 战绩页也调它，所以谁先打开谁卡、冷加载一次后另一个不卡。
+    现在改用 `FindType`（遍历已加载程序集 + `Assembly.GetType`，不建全局缓存）。
+    `MenuBuilder.Buttons` 也换成了 `MenuBuilder.Text` 一行 + 自叠 UGUI 点击面（更轻，非必须）。
+    选中后 `GravyPanelScript.Rebuild()`。GravyMenu 未加载时每 2 秒重试、15 次后放弃（保留原
+    Spinner）。`Translation/BackendPicker=false` 可整体回退到 Spinner；日志
+    `backend picker row took Xms` / `patched ... (Xms)` 用来核对耗时。
 19. **失败提示位置**：独立 TMP 标签永远对不齐聊天文本（字号/行高/缩进都不同）→ 把
     「× 错误」直接拼进行的 RichText：双语拼在译文行（与 `IndentAndWrap` 同款缩进）、
     覆写拼在 `名字> ` 之后（format 已带名字）、气泡放 tooltip。截断用 TMP
     `GetPreferredValues` 二分到当前行宽；聊天栏拖宽后延迟 0.25s `ApplyAll` 重算。
-    点击面是行本身：`Button` 左键重试 + `ErrorClickHandler` 右键复制（`Button` 只接左键）。
+    点击面是行内**最上层的透明 UGUI Image**（挂 `Button` 左键重试 + `ErrorClickHandler` 右键
+    复制）——直接给行对象加 Button 不稳，因为 TMP 文本也吃 raycast、事件会抢。
     气泡模式 `Apply` 也要重写行 RichText（原文），否则从其它模式切过来会残留错误行。
+    右键还会触发游戏自己的「切换鼠标控制」（Rewired 直接读设备，UGUI 拦不住），但复制仍会执行。
 
 ---
 
@@ -244,9 +252,10 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
 8. GravyMenu 里「翻译后端」行是否变成按钮、点开列表能选中、选完行文字即时更新、重开菜单仍生效；
-9. 下拉是否贴在「翻译后端」行正下方、左侧对齐、不透明黑底、没有标题；冷启动打开本页面不再卡 12s；
+9. 下拉是否贴在「翻译后端」行正下方、左侧对齐、不透明黑底、没有标题；
+   冷启动若仍卡 12s，先关 `Translation/BackendPicker` 对比，再看日志 `backend picker row took`；
 10. 失败提示：双语在译文行（缩进/字号/行高与消息一致）、覆写在名字后、气泡在 tooltip；
-    拖宽聊天栏时截断长度跟着变；右键复制完整报错，左键重试。
+    拖宽聊天栏时截断长度跟着变；左键点行重试、右键复制（游戏右键切鼠标控制会同时触发）。
 
 ---
 
@@ -281,16 +290,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.1.8` / `8ab1a356` | GravyMenu 翻译后端从 Spinner 改为点击展开列表（反射 patch AddEntry） |
 | `0.1.9` / `05100106` | 失败提示按模式定位（双语译文行/覆写名字后/气泡 tooltip）、按实时宽度截断、右键复制；下拉贴行下方 + 75% 黑底 |
 | `0.2.0` / `89f70eae` | 失败提示改为写进行 RichText（与消息同字号/行高/缩进）；下拉按按钮行 rect 定位 + 背景 Image 拉伸 |
-| `0.2.1` / `2cdf9fd8` | 下拉改 Text 行 + UGUI 点击层（规避 Buttons 首次 12s）、去标题、程序化不透明黑底、锚点用鼠标 y；气泡模式重置行文本（最新） |
+| `0.2.1` / `2cdf9fd8` | 下拉改 Text 行 + UGUI 点击层（规避 Buttons 首次 12s）、去标题、程序化不透明黑底、锚点用鼠标 y；气泡模式重置行文本 |
+| `0.2.2` / `4ba84b28` | 下拉锚点去掉半高补偿（低 125px）、点击面改行内透明 Image、`FindType` 替代 `AccessTools.TypeByName`（冷加载 12s）、新增 BackendPicker 开关与耗时日志（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，132,608 字节，
-SHA256 `2cdf9fd871482ebfcbec700c1b8690f37cd28dab5e713e83989496c76ecdd4e0`。
+SHA256 `4ba84b28133502bfa5d87d013b9e557e601d5f0408eb9684bf3fd13148202635`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.2.1，重点：GravyMenu 冷启动是否还卡 12s、下拉位置/黑底/无标题、气泡模式错误只在气泡；
+1. 按第 6 节实机验证 0.2.2，重点：下拉是否贴到按钮行下方（不再低 125px）、点击面是否稳定、冷启动卡顿归因（BackendPicker 开关对比）；
 2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
 3. 稳定后更新 README 验证清单。
