@@ -30,6 +30,7 @@ namespace SimpleTranslation
         private static MethodInfo _buttonsMethod;
         private static PropertyInfo _parentProperty;
         private static MethodInfo _rebuildMethod;
+        private static RectTransform _rowRect;
         private static bool _installed;
         private static bool _gaveUp;
         private static int _attempts;
@@ -158,6 +159,7 @@ namespace SimpleTranslation
 
             var buttons = MakeButtonList(label, () => OpenPicker(builder));
             _buttonsMethod.Invoke(builder, new object[] { buttons, "btn-default" });
+            _rowRect = GetLastChildRect(builder);
         }
 
         private static void OpenPicker(object builder)
@@ -166,24 +168,21 @@ namespace SimpleTranslation
                 ? _parentProperty.GetValue(builder, null) as Widget
                 : null;
             var context = parent != null ? parent.Context : null;
-            BackendMenu.Open(context, builder, GetRowAnchor(builder));
+            BackendMenu.Open(context, builder, GetRowAnchor());
         }
 
         /// <summary>
         /// Top-left corner (screen pixels, top-left origin) of the provider row,
         /// so the list opens under the row like a dropdown instead of in the
-        /// middle of the screen. Falls back to the mouse position and finally
-        /// to the screen centre.
+        /// middle of the screen. The row rect is captured right after
+        /// MenuBuilder.Buttons created it; the mouse position is only a fallback.
         /// </summary>
-        private static Vector2 GetRowAnchor(object builder)
+        private static Vector2 GetRowAnchor()
         {
             try
             {
-                var parent = _parentProperty != null
-                    ? _parentProperty.GetValue(builder, null) as Widget
-                    : null;
-                var rect = GetLastChildRect(parent);
-                if (rect != null)
+                var rect = _rowRect;
+                if (rect != null && rect.gameObject != null)
                 {
                     var corners = new Vector3[4];
                     rect.GetWorldCorners(corners); // 0 = bottom-left, 1 = top-left
@@ -216,32 +215,48 @@ namespace SimpleTranslation
             return new Vector2(Screen.width * 0.5f, Screen.height * 0.4f);
         }
 
-        /// <summary>The row MenuBuilder.Buttons just appended is the last child.</summary>
-        private static RectTransform GetLastChildRect(Widget parent)
+        /// <summary>
+        /// The row MenuBuilder.Buttons just appended is the last child. Other
+        /// widgets (containers) are rejected by their height, otherwise the whole
+        /// content area would be used and the list would open far below the row.
+        /// </summary>
+        private static RectTransform GetLastChildRect(object builder)
         {
-            if (parent == null)
-            {
-                return null;
-            }
-
             try
             {
-                var widgets = parent.Widgets;
-                if (widgets != null && widgets.Count > 0)
+                var parent = _parentProperty != null
+                    ? _parentProperty.GetValue(builder, null) as Widget
+                    : null;
+                if (parent == null)
                 {
-                    var last = widgets[widgets.Count - 1];
-                    if (last != null && last.Rect != null)
-                    {
-                        return last.Rect;
-                    }
+                    return null;
                 }
+
+                var widgets = parent.Widgets;
+                if (widgets == null || widgets.Count == 0)
+                {
+                    return null;
+                }
+
+                var last = widgets[widgets.Count - 1];
+                var rect = last != null ? last.Rect : null;
+                if (rect == null)
+                {
+                    return parent.Rect;
+                }
+
+                var height = rect.rect.height;
+                if (height > 8f && height < 200f)
+                {
+                    return rect;
+                }
+
+                return null;
             }
             catch
             {
-                // Fall through to the parent rect.
+                return null;
             }
-
-            return parent.Rect;
         }
 
         /// <summary>

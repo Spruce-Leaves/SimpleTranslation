@@ -86,6 +86,79 @@ namespace SimpleTranslation
         }
 
         /// <summary>
+        /// Failure line: red cross plus the error, truncated to one line of the
+        /// live row width. Returned as rich text so it inherits the chat font,
+        /// line height and wrapping from the row itself (an independent label
+        /// always ended up offset from the real text metrics).
+        /// </summary>
+        private static string BuildErrorLine(
+            TextWidget textWidget,
+            string name,
+            string original,
+            string error,
+            bool indented)
+        {
+            // Provider errors can contain angle brackets (HTTP bodies); escape
+            // them so TMP does not try to parse them as rich-text tags.
+            var body = "× " + (error ?? string.Empty).Replace('<', '＜').Replace('>', '＞');
+            var tmp = textWidget != null ? textWidget.TextMeshPro : null;
+            if (tmp == null || textWidget.Rect == null)
+            {
+                return "<color=#FF6B6B>" + body + "</color>";
+            }
+
+            var indent = string.Empty;
+            var available = textWidget.Rect.rect.width;
+            if (indented && TryMeasure(textWidget, name, original, out var metrics))
+            {
+                indent = new string(' ', metrics.IndentSpaces);
+                available = Mathf.Max(40f, metrics.LineWidth - metrics.IndentPixels);
+            }
+
+            var fitted = Fit(tmp, body, available);
+            return indent + "<color=#FF6B6B>" + fitted + "</color>";
+        }
+
+        /// <summary>Truncates text to one line of <paramref name="width"/> pixels.</summary>
+        internal static string Fit(TMP_Text tmp, string text, float width)
+        {
+            if (tmp == null || string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+
+            text = text.Replace('\n', ' ').Replace('\r', ' ');
+            if (width <= 10f)
+            {
+                return "…";
+            }
+
+            if (tmp.GetPreferredValues(text, 0f, 0f).x <= width)
+            {
+                return text;
+            }
+
+            const string ellipsis = "…";
+            var low = 0;
+            var high = text.Length;
+            while (low < high)
+            {
+                var mid = (low + high + 1) / 2;
+                var candidate = text.Substring(0, mid) + ellipsis;
+                if (tmp.GetPreferredValues(candidate, 0f, 0f).x <= width)
+                {
+                    low = mid;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            return low > 0 ? text.Substring(0, low) + ellipsis : ellipsis;
+        }
+
+        /// <summary>
         /// For very long player names, force the message onto the next line right
         /// after the "&gt;" so it does not run past the name column.
         /// </summary>
@@ -230,7 +303,8 @@ namespace SimpleTranslation
             TextWidget textWidget,
             string name,
             string original,
-            ChatTranslationMode mode)
+            ChatTranslationMode mode,
+            string error)
         {
             var settings = SimpleTranslationPlugin.Settings;
             if (settings == null || script == null || script.Widget == null)
@@ -258,6 +332,18 @@ namespace SimpleTranslation
             {
                 display = original + "\n" + IndentAndWrap(
                     textWidget, name, original, translated, settings);
+            }
+            else if (!string.IsNullOrEmpty(error) && mode == ChatTranslationMode.Overwrite)
+            {
+                // Failure text goes exactly where the translation would: after
+                // "Name> " (the format wraps the line in the name).
+                display = BuildErrorLine(textWidget, name, original, error, false);
+            }
+            else if (!string.IsNullOrEmpty(error) && mode == ChatTranslationMode.Bilingual)
+            {
+                // ... and on the translation line for bilingual, with the same
+                // indent, font size and line height as any other chat text.
+                display = original + "\n" + BuildErrorLine(textWidget, name, original, error, true);
             }
             else
             {

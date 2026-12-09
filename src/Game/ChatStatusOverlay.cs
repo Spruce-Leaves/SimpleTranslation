@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Jundroo.Juicy.Widgets;
 using TMPro;
@@ -9,54 +9,30 @@ using UnityEngine.UI;
 namespace SimpleTranslation
 {
     /// <summary>
-    /// Overlay icons for translation state:
-    ///   - chat rows: nothing while translating; on failure a red cross plus a
-    ///     one-line error, placed where the translation itself would appear:
-    ///     below the original for bilingual, after "Name&gt; " for overwrite and
-    ///     in the translation bubble for bubble mode. Left click retries, right
-    ///     click copies the full error;
-    ///   - reverse translation: a blue ring whose alpha fades from 100% to 10%
-    ///     around the circumference, so rotation is visible; failures show an
-    ///     equal-sized red ring instead.
+    /// Translation status for chat rows and the reverse button.
     ///
-    /// Views are parented to the chat row rect / language button rect, so they
-    /// follow scrolling, layout and the panel's visibility. The error width is
-    /// recomputed every frame from the row width, so resizing the chat box (or
-    /// switching display mode) re-truncates the message instead of keeping a
-    /// fixed character count.
+    /// Failures are no longer drawn as separate labels (those always drifted
+    /// from the real text metrics): the red cross and error are written into
+    /// the row's own rich text by <see cref="ChatDisplay"/>, which inherits the
+    /// chat font, line height, indent and wrapping. This class keeps the per
+    /// message failure state, and turns the row into the click surface:
+    /// left click retries, right click copies the full error to the clipboard.
+    ///
+    /// Reverse translation keeps the blue fading ring / red failure ring around
+    /// the EN button.
     /// </summary>
     internal static class ChatStatusOverlay
     {
         private static readonly Color Blue = new Color(0.32f, 0.66f, 1f, 1f);
         private static readonly Color Red = new Color(1f, 0.36f, 0.36f, 0.95f);
 
-        private const float CrossSize = 16f;
-        private const float LabelGap = 3f;
-        private const float RightMargin = 22f;
-
         private sealed class RowState
         {
             public bool Pending;
             public string Error;
-            public string Name;
             public ChatTranslationMode Mode;
-            public readonly List<Widget> Rows = new List<Widget>();
-            public readonly List<RowView> Views = new List<RowView>();
-        }
-
-        private sealed class RowView
-        {
-            public Widget Row;
-            public string Original;
-            public RectTransform IconRect;
-            public Image Icon;
-            public RectTransform TextRect;
-            public TextMeshProUGUI Label;
-            public ErrorClickHandler Click;
-            public Button RowButton;
-            public string FullError;
             public float LastWidth = float.NaN;
-            public ChatTranslationMode LastMode = (ChatTranslationMode)(-1);
+            public readonly List<Widget> Rows = new List<Widget>();
         }
 
         private static readonly Dictionary<string, RowState> States =
@@ -72,6 +48,8 @@ namespace SimpleTranslation
 
         private static ChatTranslationMode _lastMode;
         private static bool _modeKnown;
+        private static bool _applyPending;
+        private static float _applyAt;
 
         /// <summary>Failure text for a message, or null when it is not failed.</summary>
         public static string GetError(string original)
@@ -84,7 +62,7 @@ namespace SimpleTranslation
             return States.TryGetValue(original, out var state) ? state.Error : null;
         }
 
-        /// <summary>Marks a message as queued for translation (no icon shown).</summary>
+        /// <summary>Marks a message as queued for translation.</summary>
         public static void SetPending(string original)
         {
             if (string.IsNullOrEmpty(original))
@@ -95,11 +73,11 @@ namespace SimpleTranslation
             var state = GetState(original);
             state.Pending = true;
             state.Error = null;
-            DestroyViews(state);
+            RemoveHandlers(state);
         }
 
         /// <summary>Called when a chat row widget has been created.</summary>
-        public static void Attach(Widget row, string original, string name)
+        public static void Attach(Widget row, string original)
         {
             if (row == null || row.Rect == null || string.IsNullOrEmpty(original))
             {
@@ -112,18 +90,13 @@ namespace SimpleTranslation
                 state.Rows.Add(row);
             }
 
-            if (!string.IsNullOrEmpty(name))
-            {
-                state.Name = name;
-            }
-
             if (!state.Pending && !string.IsNullOrEmpty(state.Error))
             {
-                CreateView(row, original, state);
+                EnsureHandler(row, original, state.Error);
             }
         }
 
-        /// <summary>Translation finished: drop any failure view for the row.</summary>
+        /// <summary>Translation finished: drop the failure state for the row.</summary>
         public static void Succeed(string original)
         {
             if (string.IsNullOrEmpty(original))
@@ -133,12 +106,12 @@ namespace SimpleTranslation
 
             if (States.TryGetValue(original, out var state))
             {
-                DestroyViews(state);
+                RemoveHandlers(state);
                 States.Remove(original);
             }
         }
 
-        /// <summary>Translation failed: show the cross and error where the translation would be.</summary>
+        /// <summary>Translation failed: remember the error and wire the row for retry/copy.</summary>
         public static void Fail(string original, string error, ChatTranslationMode mode)
         {
             if (string.IsNullOrEmpty(original))
@@ -150,11 +123,12 @@ namespace SimpleTranslation
             state.Pending = false;
             state.Error = string.IsNullOrEmpty(error) ? "translation failed" : error;
             state.Mode = mode;
+            state.LastWidth = float.NaN;
             state.Rows.RemoveAll(row => row == null);
 
             for (var i = 0; i < state.Rows.Count; i++)
             {
-                CreateView(state.Rows[i], original, state);
+                EnsureHandler(state.Rows[i], original, state.Error);
             }
         }
 
@@ -170,14 +144,15 @@ namespace SimpleTranslation
             var state = GetState(original);
             state.Pending = true;
             state.Error = null;
-            DestroyViews(state);
+            RemoveHandlers(state);
             service.Enqueue(original);
         }
 
         /// <summary>
-        /// Per-frame upkeep: re-layout when the row width changes (the error is
-        /// truncated to the live chat width) and rebuild the views when the
-        /// display mode changes (the failure moves between row / bubble).
+        /// Re-applies the failed rows when the display mode changes (the error
+        /// moves between the row / bubble) or when the chat box was resized (the
+        /// one-line truncation depends on the live width). Width changes are
+        /// coalesced so dragging the resize grip does not rebuild every frame.
         /// </summary>
         public static void Tick()
         {
@@ -190,6 +165,7 @@ namespace SimpleTranslation
                 _modeKnown = true;
             }
 
+            var widthChanged = false;
             foreach (var pair in States)
             {
                 var state = pair.Value;
@@ -198,49 +174,54 @@ namespace SimpleTranslation
                     continue;
                 }
 
-                if (modeChanged && state.Mode != mode)
+                if (modeChanged)
                 {
                     state.Mode = mode;
-                    DestroyViews(state);
-                    for (var i = 0; i < state.Rows.Count; i++)
-                    {
-                        CreateView(state.Rows[i], pair.Key, state);
-                    }
                 }
 
-                for (var i = 0; i < state.Views.Count; i++)
+                for (var i = 0; i < state.Rows.Count; i++)
                 {
-                    var view = state.Views[i];
-                    if (view.Row == null || view.Row.Rect == null)
+                    var row = state.Rows[i];
+                    if (row == null || row.Rect == null)
                     {
                         continue;
                     }
 
-                    if (Mathf.Abs(view.Row.Rect.rect.width - view.LastWidth) > 0.5f ||
-                        view.LastMode != state.Mode)
+                    var width = row.Rect.rect.width;
+                    if (float.IsNaN(state.LastWidth) ||
+                        Mathf.Abs(width - state.LastWidth) > 0.5f)
                     {
-                        Layout(view, state);
+                        state.LastWidth = width;
+                        widthChanged = true;
                     }
                 }
             }
 
             if (modeChanged)
             {
-                // Bubble mode reads the failure from the state, so the tooltip
-                // has to be rebuilt when the mode changes.
+                _applyPending = false;
+                ChatRowRegistry.ApplyAll();
+            }
+            else if (widthChanged)
+            {
+                _applyPending = true;
+                _applyAt = Time.unscaledTime + 0.25f;
+            }
+            else if (_applyPending && Time.unscaledTime >= _applyAt)
+            {
+                _applyPending = false;
                 ChatRowRegistry.ApplyAll();
             }
         }
 
-        /// <summary>Drops rows/views whose widgets were destroyed.</summary>
+        /// <summary>Drops rows whose widgets were destroyed.</summary>
         public static void Cleanup()
         {
             var dead = new List<string>();
             foreach (var pair in States)
             {
                 pair.Value.Rows.RemoveAll(row => row == null);
-                pair.Value.Views.RemoveAll(view => view.Row == null);
-                if (pair.Value.Rows.Count == 0 && pair.Value.Views.Count == 0)
+                if (pair.Value.Rows.Count == 0)
                 {
                     dead.Add(pair.Key);
                 }
@@ -345,7 +326,7 @@ namespace SimpleTranslation
             go.SetActive(false);
         }
 
-        // ------------------------------------------------------------- row views
+        // ------------------------------------------------------------- row state
 
         private static RowState GetState(string original)
         {
@@ -358,145 +339,29 @@ namespace SimpleTranslation
             return state;
         }
 
-        private static RowView FindView(RowState state, Widget row)
-        {
-            for (var i = 0; i < state.Views.Count; i++)
-            {
-                if (state.Views[i].Row == row)
-                {
-                    return state.Views[i];
-                }
-            }
-
-            return null;
-        }
-
-        private static void CreateView(Widget row, string original, RowState state)
-        {
-            if (row == null || row.Rect == null || string.IsNullOrEmpty(state.Error))
-            {
-                return;
-            }
-
-            var view = FindView(state, row);
-            if (view == null)
-            {
-                view = new RowView
-                {
-                    Row = row,
-                    Original = original,
-                };
-                state.Views.Add(view);
-            }
-
-            view.FullError = state.Error;
-
-            if (state.Mode == ChatTranslationMode.Bubble)
-            {
-                // Bubble mode shows the failure in the tooltip; the row only
-                // needs a click surface for retry / copy.
-                EnsureRowHandler(view);
-                view.LastWidth = row.Rect.rect.width;
-                view.LastMode = state.Mode;
-                return;
-            }
-
-            if (view.IconRect == null)
-            {
-                CreateIcon(view);
-            }
-
-            if (view.TextRect == null)
-            {
-                CreateLabel(view);
-            }
-
-            Layout(view, state);
-        }
-
-        private static void CreateIcon(RowView view)
-        {
-            try
-            {
-                var go = new GameObject("SimpleTranslationStatus");
-                var rect = go.AddComponent<RectTransform>();
-                rect.SetParent(view.Row.Rect, false);
-                rect.sizeDelta = new Vector2(CrossSize, CrossSize);
-
-                var icon = go.AddComponent<Image>();
-                icon.sprite = CrossSprite;
-                icon.color = Red;
-                icon.raycastTarget = true;
-
-                var button = go.AddComponent<Button>();
-                button.targetGraphic = icon;
-                button.transition = Selectable.Transition.None;
-                button.onClick.AddListener(() => Retry(view.Original));
-
-                view.IconRect = rect;
-                view.Icon = icon;
-            }
-            catch (Exception ex)
-            {
-                SimpleTranslationPlugin.DebugLog("status overlay: icon failed: " + ex.Message);
-            }
-        }
-
-        private static void CreateLabel(RowView view)
-        {
-            try
-            {
-                var go = new GameObject("SimpleTranslationError");
-                var rect = go.AddComponent<RectTransform>();
-                rect.SetParent(view.Row.Rect, false);
-                rect.sizeDelta = new Vector2(420f, CrossSize);
-
-                var text = go.AddComponent<TextMeshProUGUI>();
-                text.font = TMP_Settings.defaultFontAsset;
-                text.fontSize = 11f;
-                text.color = Red;
-                text.alignment = TextAlignmentOptions.MidlineLeft;
-                text.raycastTarget = true;
-                text.overflowMode = TextOverflowModes.Overflow;
-                text.textWrappingMode = TextWrappingModes.NoWrap;
-
-                var button = go.AddComponent<Button>();
-                button.targetGraphic = text;
-                button.transition = Selectable.Transition.None;
-                button.onClick.AddListener(() => Retry(view.Original));
-
-                var click = go.AddComponent<ErrorClickHandler>();
-                click.Error = view.FullError;
-                click.Label = text;
-
-                view.TextRect = rect;
-                view.Label = text;
-                view.Click = click;
-            }
-            catch (Exception ex)
-            {
-                SimpleTranslationPlugin.DebugLog("status overlay: label failed: " + ex.Message);
-            }
-        }
-
         /// <summary>
-        /// Bubble mode has no in-row error text, so the whole row doubles as the
-        /// retry (left) / copy (right) surface.
+        /// Failed rows become the click surface: left click retries, right click
+        /// copies the full error. The visual (cross + text) lives in the row's
+        /// rich text, so this only adds the handlers.
         /// </summary>
-        private static void EnsureRowHandler(RowView view)
+        private static void EnsureHandler(Widget row, string original, string error)
         {
+            if (row == null)
+            {
+                return;
+            }
+
             try
             {
-                var go = view.Row.gameObject;
+                var go = row.gameObject;
                 var handler = go.GetComponent<ErrorClickHandler>();
                 if (handler == null)
                 {
                     handler = go.AddComponent<ErrorClickHandler>();
                 }
 
-                handler.Error = view.FullError;
+                handler.Error = error;
                 handler.Label = null;
-                view.Click = handler;
 
                 var button = go.GetComponent<Button>();
                 if (button == null)
@@ -506,8 +371,7 @@ namespace SimpleTranslation
                 }
 
                 button.onClick.RemoveAllListeners();
-                button.onClick.AddListener(() => Retry(view.Original));
-                view.RowButton = button;
+                button.onClick.AddListener(() => Retry(original));
             }
             catch (Exception ex)
             {
@@ -515,182 +379,35 @@ namespace SimpleTranslation
             }
         }
 
-        private static void Layout(RowView view, RowState state)
+        private static void RemoveHandlers(RowState state)
         {
-            if (view.Row == null || view.Row.Rect == null || state.Mode == ChatTranslationMode.Bubble)
+            for (var i = 0; i < state.Rows.Count; i++)
             {
-                return;
-            }
+                var row = state.Rows[i];
+                if (row == null)
+                {
+                    continue;
+                }
 
-            var textWidget = view.Row as TextWidget;
-            if (textWidget == null)
-            {
-                textWidget = view.Row.GetComponentInChildren<TextWidget>();
-            }
-
-            if (!ChatDisplay.TryMeasure(textWidget, state.Name, view.Original, out var metrics))
-            {
-                return;
-            }
-
-            var nameWraps = false;
-            var settings = SimpleTranslationPlugin.Settings;
-            if (settings != null && settings.NameWrapThreshold.Value > 0 &&
-                !string.IsNullOrEmpty(state.Name) &&
-                state.Name.Length > settings.NameWrapThreshold.Value)
-            {
-                nameWraps = true;
-            }
-
-            float x;
-            float y;
-            switch (state.Mode)
-            {
-                case ChatTranslationMode.Bilingual:
-                    x = metrics.IndentPixels;
-                    y = metrics.OriginalLines * metrics.LineHeight;
-                    break;
-                default:
-                    if (nameWraps)
+                try
+                {
+                    var go = row.gameObject;
+                    var button = go.GetComponent<Button>();
+                    if (button != null)
                     {
-                        x = 0f;
-                        y = metrics.LineHeight;
-                    }
-                    else
-                    {
-                        x = metrics.NameWidth;
-                        y = 0f;
+                        UnityEngine.Object.Destroy(button);
                     }
 
-                    break;
-            }
-
-            var available = Mathf.Max(30f, metrics.LineWidth - x - RightMargin);
-
-            if (view.IconRect != null)
-            {
-                view.IconRect.anchorMin = new Vector2(0f, 1f);
-                view.IconRect.anchorMax = new Vector2(0f, 1f);
-                view.IconRect.pivot = new Vector2(0f, 1f);
-                view.IconRect.anchoredPosition = new Vector2(x, -y);
-            }
-
-            if (view.TextRect != null && view.Label != null)
-            {
-                var labelX = view.IconRect != null ? x + CrossSize + LabelGap : x;
-                var labelWidth = Mathf.Max(30f, available - (labelX - x));
-
-                view.TextRect.anchorMin = new Vector2(0f, 1f);
-                view.TextRect.anchorMax = new Vector2(0f, 1f);
-                view.TextRect.pivot = new Vector2(0f, 1f);
-                view.TextRect.anchoredPosition = new Vector2(labelX, -y);
-                view.TextRect.sizeDelta = new Vector2(labelWidth, CrossSize);
-
-                var fitted = Fit(view.Label, view.FullError, labelWidth);
-                if (!string.Equals(view.Label.text, fitted, StringComparison.Ordinal))
-                {
-                    view.Label.text = fitted;
+                    var handler = go.GetComponent<ErrorClickHandler>();
+                    if (handler != null)
+                    {
+                        UnityEngine.Object.Destroy(handler);
+                    }
                 }
-            }
-
-            if (view.Click != null)
-            {
-                view.Click.Error = view.FullError;
-            }
-
-            view.LastWidth = metrics.LineWidth;
-            view.LastMode = state.Mode;
-        }
-
-        /// <summary>
-        /// Fits the error to the live row width. Uses the label's own TMP so the
-        /// result matches exactly what is drawn (the chat box can be resized at
-        /// any time, so a fixed character count would overflow or leave a gap).
-        /// </summary>
-        private static string Fit(TMP_Text tmp, string text, float width)
-        {
-            if (tmp == null || string.IsNullOrEmpty(text))
-            {
-                return text;
-            }
-
-            text = text.Replace('\n', ' ').Replace('\r', ' ');
-            if (width <= 10f)
-            {
-                return "…";
-            }
-
-            if (tmp.GetPreferredValues(text, 0f, 0f).x <= width)
-            {
-                return text;
-            }
-
-            const string ellipsis = "…";
-            var low = 0;
-            var high = text.Length;
-            while (low < high)
-            {
-                var mid = (low + high + 1) / 2;
-                var candidate = text.Substring(0, mid) + ellipsis;
-                if (tmp.GetPreferredValues(candidate, 0f, 0f).x <= width)
+                catch
                 {
-                    low = mid;
+                    // The row may already be gone.
                 }
-                else
-                {
-                    high = mid - 1;
-                }
-            }
-
-            return low > 0 ? text.Substring(0, low) + ellipsis : ellipsis;
-        }
-
-        private static void DestroyViews(RowState state)
-        {
-            for (var i = 0; i < state.Views.Count; i++)
-            {
-                var view = state.Views[i];
-                if (view.IconRect != null)
-                {
-                    UnityEngine.Object.Destroy(view.IconRect.gameObject);
-                }
-
-                if (view.TextRect != null)
-                {
-                    UnityEngine.Object.Destroy(view.TextRect.gameObject);
-                }
-
-                RemoveRowHandler(view);
-            }
-
-            state.Views.Clear();
-        }
-
-        private static void RemoveRowHandler(RowView view)
-        {
-            try
-            {
-                if (view.Row == null)
-                {
-                    return;
-                }
-
-                var go = view.Row.gameObject;
-                if (view.RowButton != null)
-                {
-                    UnityEngine.Object.Destroy(view.RowButton);
-                    view.RowButton = null;
-                }
-
-                var handler = go.GetComponent<ErrorClickHandler>();
-                if (handler != null)
-                {
-                    UnityEngine.Object.Destroy(handler);
-                }
-            }
-            catch
-            {
-                // The row may already be gone.
             }
         }
 

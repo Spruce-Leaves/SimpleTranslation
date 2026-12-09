@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.1.9**，构建 `05100106`（145,408 字节）。
+> 最新：版本 **0.2.0**，构建 `89f70eae`（143,360 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -116,10 +116,10 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 - **模式**：`overwrite`（译文+tooltip原文）、`bilingual`（原文+缩进译文）、`bubble`（原文+tooltip译文）。
 - **翻译服务**：后台线程 + `ConcurrentQueue` + LRU(1000) + 重试/超时；失败回传
   `TranslationResult(Error=…)`；`Enqueue` 返回是否真的入队（缓存/in-flight 时 false）。
-- **状态提示**：聊天行翻译中无图标；失败按模式定位——双语在译文行（缩进处）、覆写在
-  `名字> ` 之后、气泡在译文气泡（tooltip）里。红叉 + 报错单行，宽度按实时行宽截断；
-  左键重试，右键复制完整错误。反向翻译在 EN 按钮上叠加 100%→10% 渐隐蓝环，
-  失败变纯红环，再按 F7 重试。
+- **状态提示**：聊天行翻译中无图标；失败时「× 报错」直接写进行 RichText——双语在译文行
+  （与译文同缩进）、覆写在 `名字> ` 之后、气泡在译文气泡（tooltip）里。字号/行高/位置与
+  普通消息完全一致，按实时行宽截断；左键重试，右键复制完整错误。反向翻译在 EN 按钮上
+  叠加 100%→10% 渐隐蓝环，失败变纯红环，再按 F7 重试。
 - **反向翻译**：输入框文本 → F7 → `ReverseTargetLanguage`（默认 en-US）→ 写回；结果不写缓存，
   成功后清 in-flight 以便再次触发。
 - **7 后端**：OpenAI 兼容 / Google / DeepL / 百度 / 腾讯 / MyMemory（免密钥）/ 自定义 HTTP；
@@ -148,8 +148,8 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 - **配置**：GravyMenu「简单翻译」页（`GravyMenuTab`），全部配置带 `gravy:section/label`。
 - **后端选择**：GravyMenu 的 `Translation/Provider` 不再用 Spinner 循环，`GravyBackendPatch`
   反射 patch `ConfigTab.AddEntry` 把该行换成「翻译后端：xxx ▾」按钮，点击打开原生面板
-  `BackendMenu`（7 个后端、当前项高亮、IMGUI 兜底）；列表贴在该行下方左侧（75% 黑底），
-  选中后写配置并重建菜单。
+  `BackendMenu`（7 个后端、当前项高亮、IMGUI 兜底）；列表贴在按钮行下方左侧（75% 黑底、
+  背景 Image 拉伸铺底），选中后写配置并重建菜单。
 
 ---
 
@@ -221,11 +221,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     只对本插件的 Provider 项返回 false，改画一行 `MenuBuilder.Buttons`（`List<(string, Action)>`
     用 `Activator` 构造），点击打开 `BackendMenu`；选中后 `GravyPanelScript.Rebuild()` 刷新。
     GravyMenu 未加载时每 2 秒重试、15 次后放弃（保留原 Spinner），类型/方法缺失也不 patch。
-19. **失败提示位置**：红叉/报错要落在「译文该出现的位置」——双语 = 原文行数 × 行高处的缩进、
-    覆写 = `名字> ` 宽度处、气泡 = tooltip。统一用 `ChatDisplay.TryMeasure` 测（行宽/行高/
-    空格宽/名字宽/缩进像素/原文行数），每帧对比 `row.rect.width` 重算截断（TMP
-    `GetPreferredValues` 二分），不再用固定 60 字符。右键复制走 `ErrorClickHandler`
-    （`Button` 只接左键）；气泡模式行内不画视图，行本身挂 `Button` + handler。
+19. **失败提示位置**：独立 TMP 标签永远对不齐聊天文本（字号/行高/缩进都不同）→ 把
+    「× 错误」直接拼进行的 RichText：双语拼在译文行（与 `IndentAndWrap` 同款缩进）、
+    覆写拼在 `名字> ` 之后（format 已带名字）、气泡放 tooltip。截断用 TMP
+    `GetPreferredValues` 二分到当前行宽；聊天栏拖宽后延迟 0.25s `ApplyAll` 重算。
+    点击面是行本身：`Button` 左键重试 + `ErrorClickHandler` 右键复制（`Button` 只接左键）。
 
 ---
 
@@ -241,9 +241,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
 8. GravyMenu 里「翻译后端」行是否变成按钮、点开列表能选中、选完行文字即时更新、重开菜单仍生效；
-9. 下拉是否贴在「翻译后端」行下方左侧、背景 75% 黑；
-10. 失败提示：双语在译文行、覆写在名字后、气泡在 tooltip；拖宽聊天栏时截断长度跟着变；
-    右键错误文本复制完整报错，左键重试。
+9. 下拉是否贴在「翻译后端」行正下方、左侧对齐、有 75% 黑底；
+10. 失败提示：双语在译文行（缩进/字号/行高与消息一致）、覆写在名字后、气泡在 tooltip；
+    拖宽聊天栏时截断长度跟着变；右键复制完整报错，左键重试。
 
 ---
 
@@ -276,16 +276,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.1.6` / `601d4145` | 新增 MyMemory 免密钥后端（500 字节切分、responseStatus/quotaFinished 校验、auto 源语言探测、de 邮箱） |
 | `0.1.7` / `a49ac357` | 新增提交前增量密钥/隐私扫描（`.githooks` pre-commit/commit-msg），历史基线已扫 |
 | `0.1.8` / `8ab1a356` | GravyMenu 翻译后端从 Spinner 改为点击展开列表（反射 patch AddEntry） |
-| `0.1.9` / `05100106` | 失败提示按模式定位（双语译文行/覆写名字后/气泡 tooltip）、按实时宽度截断、右键复制；下拉贴行下方 + 75% 黑底（最新） |
+| `0.1.9` / `05100106` | 失败提示按模式定位（双语译文行/覆写名字后/气泡 tooltip）、按实时宽度截断、右键复制；下拉贴行下方 + 75% 黑底 |
+| `0.2.0` / `89f70eae` | 失败提示改为写进行 RichText（与消息同字号/行高/缩进）；下拉按按钮行 rect 定位 + 背景 Image 拉伸（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，132,608 字节，
-SHA256 `0510010685c9d290befc5d0ffa80ea2b86a396b03f9130b15a7395299d2549a7`。
+SHA256 `89f70eaeddf80500562162fe76dc475006e1ebe59eb748066502edc2fa93ad5c`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.1.9，重点：失败提示三种模式的位置/截断/右键复制、GravyMenu 下拉位置与底色；
+1. 按第 6 节实机验证 0.2.0，重点：失败提示三种模式的位置/字号行高/截断/右键复制、GravyMenu 下拉位置与底色；
 2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
 3. 稳定后更新 README 验证清单。

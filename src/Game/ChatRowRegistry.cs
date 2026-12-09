@@ -110,8 +110,7 @@ namespace SimpleTranslation
             }
 
             Apply(entry);
-            ChatStatusOverlay.Attach(
-                entry.Row, entry.Original, ChatReflection.GetPlayerName(message));
+            ChatStatusOverlay.Attach(entry.Row, entry.Original);
         }
 
         public static void OnFailure(string original, string error)
@@ -249,7 +248,8 @@ namespace SimpleTranslation
                     row.Text,
                     ChatReflection.GetPlayerName(row.Message),
                     row.Original,
-                    settings.ResolveMode());
+                    settings.ResolveMode(),
+                    ChatStatusOverlay.GetError(row.Original));
                 SimpleTranslationPlugin.DebugLog(
                     "row apply mode=" + settings.ResolveMode()
                     + " rich=" + (!string.IsNullOrEmpty(richText))
@@ -257,15 +257,6 @@ namespace SimpleTranslation
 
                 if (!string.IsNullOrEmpty(richText) && row.Text != null)
                 {
-                    // Bilingual failures draw the error on the translation line,
-                    // so leave an empty line there; otherwise the row stays one
-                    // line tall and the error would spill outside its rect.
-                    if (settings.ResolveMode() == ChatTranslationMode.Bilingual &&
-                        !string.IsNullOrEmpty(ChatStatusOverlay.GetError(row.Original)))
-                    {
-                        richText += "\n ";
-                    }
-
                     row.Text.RichText = richText;
                 }
             }
@@ -302,12 +293,14 @@ namespace SimpleTranslation
                     return;
                 }
 
+                var previewText = ChatReflection.GetMessageText(_previewMessage);
                 var richText = ChatDisplay.BuildLayoutRichText(
                     _previewScript,
                     text,
                     ChatReflection.GetPlayerName(_previewMessage),
-                    ChatReflection.GetMessageText(_previewMessage),
-                    SimpleTranslationPlugin.Settings.ResolveMode());
+                    previewText,
+                    SimpleTranslationPlugin.Settings.ResolveMode(),
+                    ChatStatusOverlay.GetError(previewText));
                 if (!string.IsNullOrEmpty(richText))
                 {
                     text.RichText = richText;

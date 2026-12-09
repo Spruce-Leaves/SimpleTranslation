@@ -342,7 +342,9 @@ namespace SimpleTranslation
                 .Append(Mathf.RoundToInt(offsetX)).Append(' ').Append(Mathf.RoundToInt(offsetY))
                 .Append("\" width=\"").Append(Mathf.RoundToInt(PanelWidth)).Append("\" sizeFitter=\"Vertical\">");
             // 75% opaque black (BF = 191/255).
-            builder.Append("<Image color=\"#000000BF\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
+            // Fully stretched: without an explicit anchor the Image gets a zero
+            // rect and the panel looks transparent.
+            builder.Append("<Image color=\"#000000BF\" anchorMin=\"0 0\" anchorMax=\"1 1\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
             builder.Append("<VerticalLayout id=\"backend-list\" spacing=\"2\" padding=\"8\" anchor=\"TopStretch\" sizeFitter=\"Vertical\">");
             builder.Append("<Text text=\"翻译后端\" fontSize=\"18\" alignment=\"Center\" />");
 
