@@ -56,6 +56,12 @@ namespace SimpleTranslation
             get { return _panel; }
         }
 
+        /// <summary>True while the native panel or the IMGUI fallback is showing.</summary>
+        internal static bool IsOpen
+        {
+            get { return _panel != null || _openImGui; }
+        }
+
         internal static string Caption(string id)
         {
             if (string.IsNullOrEmpty(id))

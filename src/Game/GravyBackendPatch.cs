@@ -5,7 +5,6 @@ using BepInEx.Configuration;
 using HarmonyLib;
 using Jundroo.Juicy.Widgets;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace SimpleTranslation
 {
@@ -33,6 +32,10 @@ namespace SimpleTranslation
         private static PropertyInfo _parentProperty;
         private static MethodInfo _rebuildMethod;
         private static RectTransform _rowRect;
+        private static object _rowBuilder;
+        private static Canvas _rowCanvas;
+        private static string _providerBeforeClick;
+        private static int _restoreFrames;
         private static bool _installed;
         private static bool _gaveUp;
         private static int _attempts;
@@ -50,6 +53,8 @@ namespace SimpleTranslation
         /// </summary>
         internal static void Tick()
         {
+            PollClick();
+
             if (_installed || _gaveUp || _harmony == null)
             {
                 return;
@@ -180,10 +185,11 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Adds the click layer on top of the Spinner row that GravyMenu has
-        /// just created for the Provider entry. The row itself is untouched, so
-        /// the native page builds exactly the controls it built before the
-        /// dropdown existed (that is what made the 12s freeze disappear).
+        /// The Provider row stays exactly the native Spinner row (no extra
+        /// widget, no template). We only remember its rect here; the click is
+        /// polled in <see cref="Tick"/>, so opening the config page creates zero
+        /// new Unity UI objects (creating one there was what made the first open
+        /// freeze for ~12s).
         /// </summary>
         private static void AddEntryPostfix(object __0, ConfigEntryBase __1)
         {
@@ -217,9 +223,8 @@ namespace SimpleTranslation
             }
             catch (Exception ex)
             {
-                // Never break the native row: it is already built at this point.
                 SimpleTranslationPlugin.DebugLog(
-                    "backend picker: click layer failed, keeping the spinner: " + ex.Message);
+                    "backend picker: remembering the spinner row failed: " + ex.Message);
             }
         }
 
@@ -234,48 +239,85 @@ namespace SimpleTranslation
             }
 
             _rowRect = row;
-            AddClickSurface(row, builder);
+            _rowBuilder = builder;
+            _rowCanvas = row.GetComponentInParent<Canvas>();
         }
 
-        private static void AddClickSurface(RectTransform rowRect, object builder)
+        /// <summary>
+        /// Opens the list when the provider row is clicked. Polled from Tick:
+        /// a UGUI click layer (Image/Button) created inside ConfigTab.Build was
+        /// the other candidate for the 12s freeze, and polling needs no widget.
+        /// The native Spinner still receives the same click and advances by one
+        /// value; the value captured before opening is restored on the next
+        /// frames so picking from the list always wins.
+        /// </summary>
+        private static void PollClick()
         {
-            if (rowRect == null)
+            if (!_installed)
             {
                 return;
             }
 
-            try
+            var settings = SimpleTranslationPlugin.Settings;
+            if (settings == null || !settings.BackendPicker.Value)
             {
-                if (rowRect.Find("SimpleTranslationBackendClick") != null)
+                return;
+            }
+
+            if (_restoreFrames > 0)
+            {
+                _restoreFrames--;
+                if (!string.IsNullOrEmpty(_providerBeforeClick) &&
+                    !string.Equals(
+                        settings.Provider.Value, _providerBeforeClick, StringComparison.Ordinal))
                 {
-                    return;
+                    settings.Provider.Value = _providerBeforeClick;
+                    try
+                    {
+                        settings.File.Save();
+                    }
+                    catch
+                    {
+                        // ignored
+                    }
                 }
 
-                var go = new GameObject("SimpleTranslationBackendClick");
-                var rect = go.AddComponent<RectTransform>();
-                rect.SetParent(rowRect, false);
-                rect.anchorMin = Vector2.zero;
-                rect.anchorMax = Vector2.one;
-                rect.offsetMin = Vector2.zero;
-                rect.offsetMax = Vector2.zero;
-
-                var image = go.AddComponent<Image>();
-                // Almost invisible: the native Spinner row already has its own
-                // background; this only marks the row as clickable and eats the
-                // clicks meant for the Spinner's next()/prev().
-                image.color = new Color(1f, 1f, 1f, 0.04f);
-                image.raycastTarget = true;
-
-                var button = go.AddComponent<Button>();
-                button.targetGraphic = image;
-                button.transition = Selectable.Transition.None;
-                button.onClick.AddListener(() => OpenPicker(builder));
+                if (_restoreFrames == 0)
+                {
+                    _providerBeforeClick = null;
+                }
             }
-            catch (Exception ex)
+
+            if (_rowRect == null || _rowRect.gameObject == null)
             {
-                SimpleTranslationPlugin.DebugLog(
-                    "backend picker: click surface failed: " + ex.Message);
+                return;
             }
+
+            if (!Input.GetMouseButtonDown(0))
+            {
+                return;
+            }
+
+            Camera camera = null;
+            if (_rowCanvas != null && _rowCanvas.renderMode != RenderMode.ScreenSpaceOverlay)
+            {
+                camera = _rowCanvas.worldCamera;
+            }
+
+            if (!RectTransformUtility.RectangleContainsScreenPoint(
+                    _rowRect, Input.mousePosition, camera))
+            {
+                return;
+            }
+
+            if (BackendMenu.IsOpen || _rowBuilder == null)
+            {
+                return;
+            }
+
+            _providerBeforeClick = settings.Provider.Value;
+            _restoreFrames = 2;
+            OpenPicker(_rowBuilder);
         }
 
         private static void OpenPicker(object builder)

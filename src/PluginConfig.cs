@@ -320,6 +320,8 @@ namespace SimpleTranslation
             CustomHeaders.SettingChanged += OnReloadSettingChanged;
             CustomBody.SettingChanged += OnReloadSettingChanged;
             CustomResponsePath.SettingChanged += OnReloadSettingChanged;
+            MyMemoryEndpoint.SettingChanged += OnReloadSettingChanged;
+            MyMemoryEmail.SettingChanged += OnReloadSettingChanged;
             Proxy.SettingChanged += OnReloadSettingChanged;
         }
 

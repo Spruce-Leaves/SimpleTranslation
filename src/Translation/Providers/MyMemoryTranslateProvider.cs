@@ -143,6 +143,12 @@ namespace SimpleTranslation
 
                 if (quotaFinished)
                 {
+                    // The email only raises the daily cap; it cannot restore a
+                    // quota that is already spent for the current UTC day, so
+                    // log whether de= was attached before blaming the config.
+                    Log?.LogWarning(
+                        "SimpleTranslation: mymemory quota finished (de= attached="
+                        + (email.Length > 0) + ")");
                     throw new TranslationException(QuotaMessage());
                 }
 
@@ -440,8 +446,10 @@ namespace SimpleTranslation
 
         private static string QuotaMessage()
         {
-            return "MyMemory daily quota finished. Set MyMemory/Email (sent as de=) to raise the free limit "
-                + "from 5000 to 50000, or switch Translation/Provider.";
+            return "MyMemory daily quota finished. Free limit: 5000 characters/day per IP, "
+                + "50000/day when MyMemory/Email is set (sent as de=). The counter resets at "
+                + "00:00 UTC, so setting the email cannot restore a quota that is already spent "
+                + "today; wait for the reset or switch Translation/Provider.";
         }
     }
 }

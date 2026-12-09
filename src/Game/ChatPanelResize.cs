@@ -19,6 +19,7 @@ namespace SimpleTranslation
     internal static class ChatPanelResize
     {
         internal const string GripName = "SimpleTranslationResizeGrip";
+        internal const string GripCornerName = "SimpleTranslationResizeCorner";
         internal const float MinWidth = 260f;
         internal const float MaxWidth = 2400f;
         internal const float MinHeight = 120f;
@@ -87,6 +88,7 @@ namespace SimpleTranslation
                 ChatLayout.DetachRectStyle(inputPanelWidget);
 
                 var canvas = messagePanel.Rect.GetComponentInParent<Canvas>();
+                var backgroundRect = FindPanelBackground(messagePanel);
 
                 var go = new GameObject(GripName);
                 var rect = go.AddComponent<RectTransform>();
@@ -102,13 +104,34 @@ namespace SimpleTranslation
                 image.color = new Color(1f, 1f, 1f, 0.18f);
                 image.raycastTarget = true;
 
+                // Opaque square painted with the chat background colour, drawn
+                // under the triangle. The box corner is rounded, so a bare
+                // translucent triangle lets the bright game background show
+                // through its corner; this square first squares the corner off,
+                // then the triangle is rendered on top of it.
+                var cornerGo = new GameObject(GripCornerName);
+                var cornerRect = cornerGo.AddComponent<RectTransform>();
+                cornerRect.SetParent(messagePanel.Rect, false);
+                cornerRect.anchorMin = new Vector2(1f, 0f);
+                cornerRect.anchorMax = new Vector2(1f, 0f);
+                cornerRect.pivot = new Vector2(1f, 0f);
+                cornerRect.sizeDelta = new Vector2(30f, 30f);
+                cornerRect.anchoredPosition = Vector2.zero;
+                cornerRect.SetSiblingIndex(rect.GetSiblingIndex());
+                var cornerImage = cornerGo.AddComponent<Image>();
+                cornerImage.color = ResolveChatBackgroundColor(backgroundRect);
+                cornerImage.raycastTarget = false;
+                SimpleTranslationPlugin.Log?.LogInfo(
+                    "SimpleTranslation: resize corner patch color=" + cornerImage.color);
+
                 var handle = go.AddComponent<ChatResizeHandle>();
                 handle.Initialize(
                     messagePanel.Rect,
                     inputPanelWidget.Rect,
                     chatInput != null ? chatInput.Rect : null,
-                    FindPanelBackground(messagePanel),
+                    backgroundRect,
                     rect,
+                    cornerRect,
                     canvas,
                     settings);
 
@@ -173,6 +196,98 @@ namespace SimpleTranslation
         }
 
         /// <summary>
+        /// Colour used to square off the rounded bottom-right corner. The chat
+        /// background is usually a sprite tinted by Image.color; a plain white
+        /// colour means the sprite carries the colour, so sample it (game
+        /// textures are often not CPU-readable, in which case a dark default is
+        /// used instead of painting a white square over the corner).
+        /// </summary>
+        private static Color ResolveChatBackgroundColor(RectTransform background)
+        {
+            try
+            {
+                var image = background != null ? background.GetComponent<Image>() : null;
+                if (image != null)
+                {
+                    var color = image.color;
+                    if (color.a < 0.01f)
+                    {
+                        color.a = 1f;
+                    }
+
+                    if (color.r > 0.92f && color.g > 0.92f && color.b > 0.92f)
+                    {
+                        if (TrySampleSpriteColor(image.sprite, out var sampled))
+                        {
+                            sampled.a = Mathf.Max(sampled.a, 0.9f);
+                            return sampled;
+                        }
+
+                        return new Color(0.13f, 0.18f, 0.23f, 1f);
+                    }
+
+                    return color;
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog(
+                    "resize: background colour lookup failed: " + ex.Message);
+            }
+
+            return new Color(0.13f, 0.18f, 0.23f, 1f);
+        }
+
+        private static bool TrySampleSpriteColor(Sprite sprite, out Color color)
+        {
+            color = Color.white;
+            try
+            {
+                if (sprite == null || sprite.texture == null)
+                {
+                    return false;
+                }
+
+                var pixels = sprite.texture.GetPixels32();
+                if (pixels == null || pixels.Length == 0)
+                {
+                    return false;
+                }
+
+                long r = 0, g = 0, b = 0, count = 0;
+                for (var i = 0; i < pixels.Length; i += 17)
+                {
+                    var pixel = pixels[i];
+                    if (pixel.a < 200)
+                    {
+                        continue;
+                    }
+
+                    r += pixel.r;
+                    g += pixel.g;
+                    b += pixel.b;
+                    count++;
+                }
+
+                if (count == 0)
+                {
+                    return false;
+                }
+
+                color = new Color(
+                    r / (float)count / 255f,
+                    g / (float)count / 255f,
+                    b / (float)count / 255f,
+                    1f);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Right triangle, bottom-right half of the square cut by the
         /// top-right to bottom-left diagonal. Kept procedural so no asset file
         /// is needed and the color matches the old square grip.
@@ -211,6 +326,7 @@ namespace SimpleTranslation
         private RectTransform _inputPanel;
         private RectTransform _chatInput;
         private RectTransform _gripRect;
+        private RectTransform _cornerRect;
         private RectTransform _backgroundRect;
         private Canvas _canvas;
         private PluginConfig _settings;
@@ -228,6 +344,7 @@ namespace SimpleTranslation
             RectTransform chatInput,
             RectTransform background,
             RectTransform grip,
+            RectTransform corner,
             Canvas canvas,
             PluginConfig settings)
         {
@@ -236,6 +353,7 @@ namespace SimpleTranslation
             _chatInput = chatInput;
             _backgroundRect = background;
             _gripRect = grip;
+            _cornerRect = corner;
             _canvas = canvas;
             _settings = settings;
 
@@ -317,6 +435,14 @@ namespace SimpleTranslation
             if (Vector2.Distance(pos, offset) > 0.1f)
             {
                 grip.anchoredPosition = offset;
+            }
+
+            // The corner patch has to follow the grip, otherwise the rounded
+            // corner is only covered on the first frame.
+            if (_cornerRect != null &&
+                Vector2.Distance(_cornerRect.anchoredPosition, grip.anchoredPosition) > 0.1f)
+            {
+                _cornerRect.anchoredPosition = grip.anchoredPosition;
             }
         }
 
