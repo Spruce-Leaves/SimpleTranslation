@@ -107,6 +107,8 @@ namespace SimpleTranslation
                     messagePanel.Rect,
                     inputPanelWidget.Rect,
                     chatInput != null ? chatInput.Rect : null,
+                    FindPanelBackground(messagePanel),
+                    rect,
                     canvas,
                     settings);
 
@@ -138,9 +140,42 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Equilateral right triangle, right-bottom half of the square cut by the
-        /// top-right to bottom-left diagonal. Kept procedural so no asset file is
-        /// needed and the color matches the old square grip.
+        /// The visible chat box is the "chat-background" image, whose style
+        /// uses margin="-5 -10" and therefore sticks out past the panel rect.
+        /// The grip must sit on that outer corner, otherwise its right angle
+        /// floats inside the rounded corner and leaves a dark band along the
+        /// right and bottom edges.
+        /// </summary>
+        private static RectTransform FindPanelBackground(Widget panel)
+        {
+            try
+            {
+                var images = panel != null ? panel.FindWidgetsByClass("chat-background") : null;
+                if (images != null)
+                {
+                    for (var i = 0; i < images.Count; i++)
+                    {
+                        var image = images[i];
+                        if (image != null && image.Rect != null)
+                        {
+                            return image.Rect;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog(
+                    "resize: chat-background lookup failed: " + ex.Message);
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Right triangle, bottom-right half of the square cut by the
+        /// top-right to bottom-left diagonal. Kept procedural so no asset file
+        /// is needed and the color matches the old square grip.
         /// </summary>
         private static Sprite CreateTriangleSprite()
         {
@@ -175,24 +210,36 @@ namespace SimpleTranslation
         private RectTransform _messagePanel;
         private RectTransform _inputPanel;
         private RectTransform _chatInput;
+        private RectTransform _gripRect;
+        private RectTransform _backgroundRect;
         private Canvas _canvas;
         private PluginConfig _settings;
         private Vector2 _startSize;
         private Vector2 _startPointer;
+        private bool _loggedGrip;
+
+        // GetWorldCorners needs an array; cache it so the per-frame flush does
+        // not allocate (0 = bottom-left, 3 = bottom-right).
+        private readonly Vector3[] _corners = new Vector3[4];
 
         public void Initialize(
             RectTransform messagePanel,
             RectTransform inputPanel,
             RectTransform chatInput,
+            RectTransform background,
+            RectTransform grip,
             Canvas canvas,
             PluginConfig settings)
         {
             _messagePanel = messagePanel;
             _inputPanel = inputPanel;
             _chatInput = chatInput;
+            _backgroundRect = background;
+            _gripRect = grip;
             _canvas = canvas;
             _settings = settings;
 
+            FlushGrip();
             ApplySize(new Vector2(settings.ChatWidth.Value, settings.ChatHeight.Value));
         }
 
@@ -214,6 +261,8 @@ namespace SimpleTranslation
         // the size and the saved config is updated on release.
         private void LateUpdate()
         {
+            FlushGrip();
+
             if (_settings == null || _messagePanel == null || _dragging)
             {
                 return;
@@ -225,6 +274,48 @@ namespace SimpleTranslation
             }
 
             ApplySize(SavedSize());
+        }
+
+        /// <summary>
+        /// Pins the grip's right-angle corner to the bottom-right corner of the
+        /// visible chat background. The background image overhangs the panel
+        /// rect (the style's negative margin), and the panel corner itself is
+        /// rounded, so a grip anchored to the panel rect leaves a gap on both
+        /// edges. The offset is derived from the background's actual rect so it
+        /// stays correct for any theme/margin.
+        /// </summary>
+        private void FlushGrip()
+        {
+            var grip = _gripRect;
+            var panel = _messagePanel;
+            if (grip == null || panel == null)
+            {
+                return;
+            }
+
+            var offset = Vector2.zero;
+            if (_backgroundRect != null)
+            {
+                _backgroundRect.GetWorldCorners(_corners);
+                var local = panel.InverseTransformPoint(_corners[3]);
+                var rect = panel.rect;
+                offset = new Vector2(local.x - rect.xMax, local.y - rect.yMin);
+            }
+
+            if (!_loggedGrip)
+            {
+                _loggedGrip = true;
+                SimpleTranslationPlugin.DebugLog(
+                    "resize: grip offset=" + offset.ToString("F1")
+                    + " panel=" + panel.rect
+                    + " background=" + (_backgroundRect != null ? _backgroundRect.rect.ToString() : "none"));
+            }
+
+            var pos = grip.anchoredPosition;
+            if (Vector2.Distance(pos, offset) > 0.1f)
+            {
+                grip.anchoredPosition = offset;
+            }
         }
 
         private Vector2 SavedSize()

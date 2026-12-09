@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Assets.Scripts.Flight.UI;
 using Jundroo.Juicy.Widgets;
 using TMPro;
@@ -21,6 +22,16 @@ namespace SimpleTranslation
         private static RectTransform _langButtonRect;
         private static RectTransform _sendButtonRect;
         private static Vector2 _sendButtonSize = new Vector2(40f, 40f);
+        private static Image _sendButtonImage;
+        private static readonly List<Image> InputBackgrounds = new List<Image>();
+        private static Sprite _inputBackgroundSprite;
+        private static float _inputBackgroundMultiplier = 1f;
+
+        /// <summary>Corner radius of the input row, in canvas units.</summary>
+        private const float InputCornerRadius = 20f;
+
+        /// <summary>Corner radius of the generated input sprite, in texels.</summary>
+        private const int InputCornerRadiusPixels = 20;
 
         /// <summary>Right inset that keeps the text clear of both buttons.</summary>
         internal const int DesiredRightPadding = 100;
@@ -118,6 +129,58 @@ namespace SimpleTranslation
         {
             EnsurePinned(_langButtonRect, new Vector2(40f, 40f));
             EnsurePinned(_sendButtonRect, _sendButtonSize);
+            EnsureSendButtonShape();
+        }
+
+        /// <summary>
+        /// The native send button is the only round flight button that does not
+        /// declare <c>type="Simple"</c> in the chat XML, so its "circle" sprite
+        /// is rendered as a 9-slice whose border is scaled by the style's
+        /// <c>ppuTarget="Height"</c>. The corners end up flatter than the other
+        /// flight buttons (all four sides look clipped, a rounded square).
+        /// Draw the background with the same procedural circle as the EN button
+        /// instead, and re-assert it in case a hover/press style pass restores
+        /// the native sprite.
+        /// </summary>
+        private static void EnsureSendButtonShape()
+        {
+            var image = _sendButtonImage;
+            if (image == null)
+            {
+                return;
+            }
+
+            var circle = CircleSprite;
+            if (circle != null && !ReferenceEquals(image.sprite, circle))
+            {
+                image.sprite = circle;
+            }
+
+            if (image.type != Image.Type.Simple)
+            {
+                image.type = Image.Type.Simple;
+            }
+
+            if (image.preserveAspect)
+            {
+                image.preserveAspect = false;
+            }
+        }
+
+        private static Sprite _circleSprite;
+
+        /// <summary>Shared white circle used by the EN and send buttons.</summary>
+        private static Sprite CircleSprite
+        {
+            get
+            {
+                if (_circleSprite == null)
+                {
+                    _circleSprite = CreateCircleSprite();
+                }
+
+                return _circleSprite;
+            }
         }
 
         private static void EnsurePinned(RectTransform rect, Vector2 size)
@@ -202,10 +265,12 @@ namespace SimpleTranslation
 
         /// <summary>
         /// Replaces the input background texture with a procedurally drawn
-        /// rounded rectangle. The native sprite's 9-slice border (128px) is
-        /// larger than the row itself, so Unity compresses it and the corners
-        /// grow with the height (the "pill" effect). The generated sprite uses
-        /// a fixed 20px border, keeping the corner radius constant.
+        /// rounded rectangle. The native sprite's 9-slice border is scaled by
+        /// <c>ppuTarget="Height"</c>, so the corner radius follows the row
+        /// height (a one-line row looks like a capsule, a taller row keeps
+        /// growing). The generated sprite has a fixed 20px border and the
+        /// multiplier below turns that border into a constant radius in canvas
+        /// units, whatever the row height is.
         /// </summary>
         private static void PrepareInputBackground()
         {
@@ -220,7 +285,10 @@ namespace SimpleTranslation
             SimpleTranslationPlugin.DebugLog(
                 "input bg: type=" + background.type
                 + " color=" + background.color
-                + " sprite=" + (background.sprite != null ? background.sprite.name : "null"));
+                + " sprite=" + (background.sprite != null ? background.sprite.name : "null")
+                + " border=" + (background.sprite != null ? background.sprite.border : Vector4.zero)
+                + " ppuMult=" + background.pixelsPerUnitMultiplier
+                + " sameAsWidgetImage=" + ReferenceEquals(background, input.Image));
 
             var rounded = CreateRoundedRectSprite();
             if (rounded == null)
@@ -228,16 +296,96 @@ namespace SimpleTranslation
                 return;
             }
 
-            background.sprite = rounded;
-            background.type = Image.Type.Sliced;
-            background.pixelsPerUnitMultiplier = 1f;
-            background.preserveAspect = false;
+            _inputBackgroundSprite = rounded;
+
+            InputBackgrounds.Clear();
+            InputBackgrounds.Add(background);
+            var widgetImage = input.Image;
+            if (widgetImage != null && !ReferenceEquals(widgetImage, background))
+            {
+                InputBackgrounds.Add(widgetImage);
+                SimpleTranslationPlugin.DebugLog(
+                    "input bg: widget Image is a separate component; applying to both");
+            }
+
+            // Image draws a 9-slice border of `borderPixels / (pixelsPerUnit *
+            // multiplier)` canvas units, where pixelsPerUnit is
+            // sprite.pixelsPerUnit / canvas.referencePixelsPerUnit. Pick the
+            // multiplier that makes the border exactly InputCornerRadius units.
+            var canvas = background.canvas;
+            var referencePpu = canvas != null && canvas.referencePixelsPerUnit > 0f
+                ? canvas.referencePixelsPerUnit
+                : 100f;
+            var pixelsPerUnit = rounded.pixelsPerUnit / referencePpu;
+            _inputBackgroundMultiplier = pixelsPerUnit > 0.0001f
+                ? InputCornerRadiusPixels / (pixelsPerUnit * InputCornerRadius)
+                : 1f;
+
+            // The XML declares sprite + ppuTarget on chat-input itself; drop
+            // them from the instance style, otherwise every style refresh
+            // restores the native capsule sprite and recomputes the border
+            // from the current row height again.
+            ChatLayout.DetachImageStyle(input);
+
+            EnsureInputBackground();
+
+            SimpleTranslationPlugin.DebugLog(
+                "input bg: applied radius=" + InputCornerRadius.ToString("F1")
+                + " refPpu=" + referencePpu.ToString("F1")
+                + " spritePpu=" + rounded.pixelsPerUnit.ToString("F1")
+                + " mult=" + _inputBackgroundMultiplier.ToString("F3"));
+        }
+
+        /// <summary>
+        /// Keeps the generated background applied. Style passes re-apply the
+        /// XML sprite/type/ppuTarget, so re-assert the rounded sprite and the
+        /// fixed multiplier every frame (all writes are guarded, so a clean
+        /// frame costs three comparisons).
+        /// </summary>
+        public static void EnsureInputBackground()
+        {
+            var sprite = _inputBackgroundSprite;
+            if (sprite == null || InputBackgrounds.Count == 0)
+            {
+                return;
+            }
+
+            for (var i = 0; i < InputBackgrounds.Count; i++)
+            {
+                var background = InputBackgrounds[i];
+                if (background == null)
+                {
+                    InputBackgrounds.RemoveAt(i);
+                    i--;
+                    continue;
+                }
+
+                if (!ReferenceEquals(background.sprite, sprite))
+                {
+                    background.sprite = sprite;
+                }
+
+                if (background.type != Image.Type.Sliced)
+                {
+                    background.type = Image.Type.Sliced;
+                }
+
+                if (Mathf.Abs(background.pixelsPerUnitMultiplier - _inputBackgroundMultiplier) > 0.001f)
+                {
+                    background.pixelsPerUnitMultiplier = _inputBackgroundMultiplier;
+                }
+
+                if (background.preserveAspect)
+                {
+                    background.preserveAspect = false;
+                }
+            }
         }
 
         private static Sprite CreateRoundedRectSprite()
         {
             const int size = 64;
-            const int radius = 20;
+            const int radius = InputCornerRadiusPixels;
 
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
@@ -418,6 +566,22 @@ namespace SimpleTranslation
                 ChatLayout.DetachRectStyle(sendWidget);
                 PinToTop(sendRect, sendX);
                 _sendButtonRect = sendRect;
+
+                // The XML omits type="Simple" for this one button, so its
+                // circle sprite renders as a 9-slice with a compressed border
+                // (rounded square instead of a circle). Take over the type.
+                var sendImage = sendRect.GetComponent<Image>();
+                if (sendImage != null)
+                {
+                    _sendButtonImage = sendImage;
+                    SimpleTranslationPlugin.DebugLog(
+                        "send button: type=" + sendImage.type
+                        + " sprite=" + (sendImage.sprite != null ? sendImage.sprite.name : "null")
+                        + " border=" + (sendImage.sprite != null ? sendImage.sprite.border : Vector4.zero)
+                        + " ppuMult=" + sendImage.pixelsPerUnitMultiplier
+                        + " size=" + sendRect.rect.size);
+                    EnsureSendButtonShape();
+                }
             }
 
             var go = new GameObject(ButtonName);
@@ -435,7 +599,7 @@ namespace SimpleTranslation
             CacheCanvas(rect.GetComponentInParent<Canvas>());
 
             var image = go.AddComponent<Image>();
-            image.sprite = CreateCircleSprite();
+            image.sprite = CircleSprite;
             image.color = new Color(1f, 1f, 1f, 0.22f);
             image.raycastTarget = true;
 

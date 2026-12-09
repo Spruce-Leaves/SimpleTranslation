@@ -446,6 +446,7 @@ namespace SimpleTranslation
                 ChatLayout.SetHeightStyle(_input, inputHeight);
                 ChatUi.EnsureFloatingButtons();
                 ChatUi.EnsureInputPadding(_input);
+                ChatUi.EnsureInputBackground();
                 var stretched = ChatLayout.EnforceStretch(_input);
                 var inputField = _input.Input;
                 if (inputField != null)

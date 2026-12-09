@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.1.3**，构建 `3d556b26`（121,344 字节）。
+> 最新：版本 **0.1.4**，构建 `7b63b7a7`（124,928 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -120,8 +120,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   每帧 `EnforceStretch` 归零 `sizeDelta` 并同步样式 height；单行 `Left`、多行 `TopLeft`；
   行高/宽度变化时重建 `ChildLayout/textViewport/textComponent` 三个 Rect 再 `ForceLabelUpdate`。
 - **滚动条**：仅多行且 `preferredHeight > viewport.height` 时显示/绑定。
-- **输入框背景**：程序化 64×64 圆角矩形（20px border，Sliced）替换原贴图，圆角固定。
-- **按钮**：EN 与发送键固定在输入行顶部 24px，每帧强制原始正方形尺寸；文本右侧 padding 100。
+- **输入框背景**：程序化 64×64 圆角矩形（20px border，Sliced）替换原贴图；
+  圆角半径按 `pixelsPerUnitMultiplier` 换算成固定 20 画布单位，不再随行高变化；
+  `chat-input` 自己的 `Image` 和 `InputWidget.Background` 都改（两者可能是不同组件）。
+- **按钮**：EN 与发送键固定在输入行顶部 24px，每帧强制原始正方形尺寸；文本右侧 padding 100；
+  发送键背景换成与 EN 相同的程序化正圆 + `Image.type=Simple`（XML 里只有它漏了 `type="Simple"`）。
+- **缩放手柄**：30px 三角锚在可见聊天背景 `chat-background`（负 margin，外扩到面板 rect 之外）
+  的右下角，每帧按背景实际角对齐，直角边与面板右/下边重合。
 - **语言面板**：原生 Juicy 面板，标题/按钮全汉化（`en-US(美式英语)` 等），`GridLayout` 两列
   （失败回退单列），按钮文字用程序化 `TextMeshProUGUI` 添加（`TextWidget` 不支持 anchor）。
 - **缩进**：`IndentAndWrap` 按像素插空格并逐字符换行；系统消息（name 为空）不缩进；
@@ -172,23 +177,36 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
    行高按字体行高（不是 48）吸附。
 10. **`chat-input` 的 padding-right**：样式值会在刷新时把 `Padding` 重置 → 每帧改 ChildLayout
     会触发 TMP 重排（输入/反向翻译卡顿）。`DetachRectStyle` 连 `padding*` 一起删。
-11. **输入框圆角**：原贴图 9-slice border 128px，行比 border 矮时 Unity 压缩 border →
-    圆角随高度变（胶囊）。改为程序化 20px border 圆角矩形。
-12. **按钮/手柄**：EN 与发送键原 anchor MiddleRight，会随行高下移/被样式压扁 → 固定 TopRight
-    + 每帧强制 40×40；缩放手柄 30px，直角边贴面板右下边。
-13. **F9 冲突**：F9 是游戏隐藏 UI，改用原版按键动作。
-14. **IMGUI 无中文**：设置窗/回退菜单用英文标签；原生面板用 TMP（有中文 fallback）。
-15. **装错目录**：见第 1 节；日志 `Loading [SimpleTranslation]` 是唯一判据。
+11. **输入框圆角**：原贴图是 `@SpriteCircle256` + `ppuTarget="Height"` 的 9-slice，border 按行高
+    换算 → 圆角随高度变大。只换 sprite 不够：`chat-input` 的**实例样式里就有 `sprite`/`ppuTarget`**，
+    任何样式刷新都会把贴图和 multiplier 改回去。最终：`ChatLayout.DetachImageStyle` 删掉
+    `sprite/type/ppuTarget/ppuMultiplier/preserveAspect`，再用
+    `multiplier = borderPx / (spritePPU/refPPU × 半径)` 把 20px border 固定成 20 画布单位，
+    每帧 `EnsureInputBackground` 兜底。
+12. **发送键不是圆**：`btn-flight` 的圆形靠 `type="Simple"`，聊天 XML 里菜单/聊天/重开按钮都显式
+    写了，只有发送键没写 → 圆形贴图按 9-slice 渲染，四边被压缩成大方角（比其它按钮更扁）。
+    修法：取按钮自身 `Image`，换成与 EN 共用的程序化正圆 + `type=Simple`，每帧复核
+    （`EnsureSendButtonShape`；`btn-flight` 的 sprite 会被样式刷新改写）。
+13. **手柄不贴边**：可见聊天框是 `chat-background`，样式 `margin="-5 -10"` 让它外扩到面板 rect 之外，
+    面板自身又是圆角。手柄锚在面板 rect 右上/右下角就会内缩一圈。修法：`GetWorldCorners` 取
+    `chat-background` 的右下角换算到面板本地坐标，每帧写 `anchoredPosition`。
+14. **按钮/手柄**：EN 与发送键原 anchor MiddleRight，会随行高下移/被样式压扁 → 固定 TopRight
+    + 每帧强制 40×40；缩放手柄 30px。
+15. **F9 冲突**：F9 是游戏隐藏 UI，改用原版按键动作。
+16. **IMGUI 无中文**：设置窗/回退菜单用英文标签；原生面板用 TMP（有中文 fallback）。
+17. **装错目录**：见第 1 节；日志 `Loading [SimpleTranslation]` 是唯一判据。
 
 ---
 
-## 6. 待实机验证（0.1.2）
+## 6. 待实机验证（0.1.4）
 
-1. 反向渐隐环半径/红环与 EN 按钮是否完全重合，转动是否明显；
-2. 失败红叉/报错在译文行最左侧的位置、截断长度与点击重试；
-3. 输入框滚动条只在文本溢出时出现，且多行溢出时能真正滚动；
-4. 发送键是否保持正圆、缩放手柄 30px 是否与右下边重合；
-5. 输入框程序化圆角背景的颜色是否与原版接近（日志 `input bg: color=… sprite=…`）；
+1. 发送键是否变为正圆（应与左上角菜单/聊天/重开按钮同款），悬停/按下时不被样式打回方角；
+2. 缩放手柄三角的直角边是否完全贴合消息框右/下边（日志 `resize: grip offset=…`，x 应约等于背景
+   外扩量、y 为负）；
+3. 输入框从 1 行拖到多行，圆角半径是否保持不变（日志 `input bg: applied radius=20.0 … mult=…`，
+   多行时再看 `ppuMult` 是否仍等于该值）；
+4. 输入框滚动条只在文本溢出时出现，且多行溢出时能真正滚动；
+5. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
 6. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局。
 
 ---
@@ -196,7 +214,8 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 ## 7. 调试
 
 - 日志前缀：`SimpleTranslation:`、`[NativeInput]`、`[Debug]`、`language menu:`、
-  `input resize:`、`input layout:`、`input bg:`、`input viewport:`、`translate failed:`。
+  `input resize:`、`input layout:`、`input bg:`、`input viewport:`、`send button:`、
+  `resize: grip offset=`、`translate failed:`。
 - `LogRequests=true` 才输出 `[Debug]` 和 `[原文] => [译文]`。
 - 启动时打印 6 个 patch 与 `[NativeInput] registered …`。
 - 常见排查：没有 `Loading [SimpleTranslation]` → 装错目录；`language menu: native open failed`
@@ -215,15 +234,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.0.8` | 富文本占位符改 `[[n]]`，修颜色名字变方块 |
 | `0.0.9`–`0.1.1` | 翻译状态提示（红叉/报错/重试、渐隐环、红环）；失败提示移到译文行最左侧 |
 | `0.1.2` / `9914db31` | 蓝圈放大、滚动条仅溢出、发送键正圆、三角 4/3、程序化输入框圆角 |
-| `0.1.3` / `3d556b26` | HANDOFF 精简重写（392→228 行），合并重复坑位、清理过时待办（最新） |
+| `0.1.3` / `3d556b26` | HANDOFF 精简重写（392→228 行），合并重复坑位、清理过时待办 |
+| `0.1.4` / `7b63b7a7` | 发送键换程序化正圆（Simple）；手柄贴可见背景外角；输入框圆角固定 20 单位（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，121,344 字节，
-SHA256 `3d556b26fe73f70de1cb1467c815c55d0f08d7523fedf2bae4091eab4c66854d`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，124,928 字节，
+SHA256 `7b63b7a73253ad435c405984f843018d9f0ee5bb3216c6b33bcc348ae817180f`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.1.2；
-2. 若圆角背景颜色与原版差异大，按原 Image 颜色/主题调 `PrepareInputBackground`；
-3. 稳定后更新 README 验证清单（第 8 节）。
+1. 按第 6 节实机验证 0.1.4，重点看发送键圆形与输入框多行时的圆角；
+2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
+   `margin` 反推外扩量；
+3. 稳定后更新 README 验证清单。

@@ -43,11 +43,44 @@ namespace SimpleTranslation
         };
 
         /// <summary>
+        /// Image attributes that would otherwise undo a procedurally drawn
+        /// background on the next style pass. The chat input's XML pairs
+        /// <c>sprite="@SpriteCircle256"</c> with <c>ppuTarget="Height"</c>, so
+        /// every refresh re-applies the native 9-slice sprite and recomputes
+        /// <c>pixelsPerUnitMultiplier</c> from the row height, which makes the
+        /// corner radius grow with the row.
+        /// </summary>
+        private static readonly string[] ImageAttributes =
+        {
+            "sprite", "type", "ppuTarget", "ppuMultiplier", "preserveAspect",
+        };
+
+        /// <summary>
         /// Removes the layout attributes from a widget's instance style so a
         /// style pass cannot reset the rect. Must run after the widget has been
         /// created and laid out once, otherwise the initial XML layout is lost.
         /// </summary>
         public static void DetachRectStyle(Widget widget)
+        {
+            DetachAttributes(widget, RectAttributes);
+
+            // Forget the cached "already written" sizes: the attributes were
+            // just removed, so the next write must re-create them.
+            Styled.Remove(widget);
+        }
+
+        /// <summary>
+        /// Removes the image attributes from a widget's instance style, for
+        /// widgets whose sprite/type/PPU the plugin owns (the chat input
+        /// background). Without this the style re-applies the XML sprite and
+        /// ppuTarget on every hover/focus refresh.
+        /// </summary>
+        public static void DetachImageStyle(Widget widget)
+        {
+            DetachAttributes(widget, ImageAttributes);
+        }
+
+        private static void DetachAttributes(Widget widget, string[] names)
         {
             if (widget == null)
             {
@@ -55,7 +88,7 @@ namespace SimpleTranslation
             }
 
             // Widget.Style is not public; reach the instance style through
-            // reflection (once) and delete the attributes that drive the rect.
+            // reflection (once) and delete the attributes we drive ourselves.
             var style = GetStyle(widget);
             var attributes = style != null ? style.Attributes : null;
             if (attributes == null)
@@ -63,14 +96,10 @@ namespace SimpleTranslation
                 return;
             }
 
-            for (var i = 0; i < RectAttributes.Length; i++)
+            for (var i = 0; i < names.Length; i++)
             {
-                attributes.Remove(RectAttributes[i]);
+                attributes.Remove(names[i]);
             }
-
-            // Forget the cached "already written" sizes: the attributes were
-            // just removed, so the next write must re-create them.
-            Styled.Remove(widget);
         }
 
         private static PropertyInfo StyleProperty;
