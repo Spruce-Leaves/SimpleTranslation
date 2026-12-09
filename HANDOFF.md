@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.2.3**，构建 `c3f86372`（143,872 字节）。
+> 最新：版本 **0.2.4**，构建 `db5b9068`（143,872 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -60,7 +60,8 @@ SimpleTranslation/
    │  ├─ GravyBackendPatch.cs  # GravyMenu Provider 行改成下拉（反射 patch）
    │  ├─ NativeInputActions.cs # Rewired 原版按键
    │  └─ FontSupport.cs        # 中文 TMP fallback
-   ├─ Translation/             # 缓存、服务、7 个 provider、RichTextProtector
+   ├─ Translation/             # 缓存、服务、RichTextProtector
+   │  └─ Providers/            # 7 个后端（openai/google/deepl/baidu/tencent/mymemory/custom）
    └─ UI/SettingsWindow.cs     # F8 IMGUI 设置窗（GravyMenu 缺失时用）
 ```
 
@@ -100,7 +101,17 @@ SimpleTranslation/
   `textViewport`、`lineType`、`verticalScrollbar`）、`Padding`（`RectOffset`，setter 把 inset
   写到 `ChildLayout`）。
 
-### 2.3 原版按键（Rewired）
+### 2.3 GravyMenu（可选依赖，全反射访问）
+
+| 成员 | 说明 |
+|---|---|
+| `GravyMenu.ConfigTab.AddEntry(MenuBuilder builder, ConfigEntryBase entry)` | 每个配置项一行；Harmony Prefix 可用 `__0`/`__1` 位置参数，返回 false 跳过原渲染 |
+| `GravyMenu.MenuBuilder` | `Parent`(Widget)、`Text(label, value)`、`Buttons(List<(string, Action)>, class)`、`Template(name)`、`Group()`、`Header()` |
+| `GravyMenu.GravyPanelScript.Rebuild()` | 重建当前页（选中后刷新行文字） |
+| `GravyMenu` 面板根 `Empty` | pivot 是 **(0,1)**，XML `position` 表示**左上角**，不是中心（加半高会低 ~120px） |
+| `AccessTools.TypeByName` | 首次调用构建「全程序集全类型」缓存，本游戏约 **12s**；改用 `AppDomain` 已加载程序集 + `Assembly.GetType` |
+
+### 2.4 原版按键（Rewired）
 
 patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后、mapping 构建前
 临时改 `actionIdCounter` 注入 action（id **92001/92002**，避开其他插件的 90001/91001–91004），
@@ -147,12 +158,12 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 - **字体**：检测已有中文 TMP fallback，否则从系统字体创建动态 `TMP_FontAsset`。
 - **配置**：GravyMenu「简单翻译」页（`GravyMenuTab`），全部配置带 `gravy:section/label`。
 - **后端选择**：GravyMenu 的 `Translation/Provider` 不再用 Spinner 循环，`GravyBackendPatch`
-  反射 patch `ConfigTab.AddEntry`，用 `MenuBuilder.Text` 画一行「翻译后端　xxx ▾」并在其上
-  叠 UGUI 点击层（**不用 `Buttons`**：它首次调用会触发 GravyMenu 控件工厂 ≈12s），点击打开
-  原生面板 `BackendMenu`（7 个后端、无标题、当前项高亮、程序化不透明黑底、IMGUI 兜底）。
-  面板锚点 x = 该行左边缘 + 150（贴按钮中/左半边）、y = 鼠标位置；面板 pivot 是 (0,1)，
-  `position` 直接就是左上角（不要再加半个面板高度，否则会低 ~120px）。
-  `Translation/BackendPicker=false` 可回到原版 Spinner。选中后写配置并重建菜单。
+  反射 patch `ConfigTab.AddEntry`，用 `MenuBuilder.Text` 画一行「翻译后端　xxx ▾」，再在该行
+  上叠一个透明 UGUI Image 作点击面（`Buttons` 已弃用，更轻）。下拉面板 `BackendMenu`：
+  7 个后端、无标题、当前项高亮、程序化不透明黑底、IMGUI 兜底；锚点 x = 行左边缘 + 150、
+  y = 鼠标位置；面板 pivot 是 (0,1)，`position` 直接是左上角（不要再加半面板高度，否则低
+  ~120px）。`Translation/BackendPicker=false` 回原版 Spinner；选中后写配置并
+  `GravyPanelScript.Rebuild()`。
 
 ---
 
@@ -242,7 +253,7 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 
 ---
 
-## 6. 待实机验证（0.1.5）
+## 6. 待实机验证（0.2.4）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -253,7 +264,7 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 5. 输入框滚动条只在文本溢出时出现，且多行溢出时能真正滚动；
 6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
-8. GravyMenu 里「翻译后端」行是否变成按钮、点开列表能选中、选完行文字即时更新、重开菜单仍生效；
+8. GravyMenu 里「翻译后端」行是否可点击（文本行 + ▾）、点开列表能选中、选完行文字即时更新、重开菜单仍生效；
 9. 下拉是否贴在「翻译后端」行正下方（左边缘 +150）、不透明黑底、没有标题；
    冷启动若仍卡，先关 `Translation/BackendPicker` 对比，再看日志 `backend picker row took`；
 10. 失败提示：双语在译文行（缩进/字号/行高与消息一致）、覆写在名字后、气泡在 tooltip；
@@ -268,7 +279,10 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   `input resize:`、`input layout:`、`input bg:`、`input viewport:`、`send button:`、
   `resize: grip offset=`、`backend menu:`、`backend picker:`、`status overlay:`、`translate failed:`。
 - `LogRequests=true` 才输出 `[Debug]` 和 `[原文] => [译文]`。
-- 启动时打印 6 个 patch 与 `[NativeInput] registered …`。
+- 启动时打印 ChatPatches 的 6 个 patch 与 `[NativeInput] registered …`；GravyMenu 就绪后打印
+  `patched GravyMenu.ConfigTab.AddEntry (provider dropdown, Xms)`。
+- 后端行构建超过 50ms 时打印 `backend picker row took Xms`（冷加载归因用）；右键复制成功打印
+  `error copied to clipboard`。
 - 常见排查：没有 `Loading [SimpleTranslation]` → 装错目录；`language menu: native open failed`
   → 模板/样式/XML；`inputRect=(…height=…)` → 输入框布局；`translate failed` → 后端/代理/密钥。
 
@@ -295,16 +309,20 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.2.0` / `89f70eae` | 失败提示改为写进行 RichText（与消息同字号/行高/缩进）；下拉按按钮行 rect 定位 + 背景 Image 拉伸 |
 | `0.2.1` / `2cdf9fd8` | 下拉改 Text 行 + UGUI 点击层（规避 Buttons 首次 12s）、去标题、程序化不透明黑底、锚点用鼠标 y；气泡模式重置行文本 |
 | `0.2.2` / `4ba84b28` | 下拉锚点去掉半高补偿（低 125px）、点击面改行内透明 Image、`FindType` 替代 `AccessTools.TypeByName`（冷加载 12s）、新增 BackendPicker 开关与耗时日志 |
-| `0.2.3` / `c3f86372` | 下拉右移 150、点击改为原始鼠标轮询（不再依赖 EventSystem/UGUI Button）（最新） |
+| `0.2.3` / `c3f86372` | 下拉右移 150、点击改为原始鼠标轮询（不再依赖 EventSystem/UGUI Button） |
+| `0.2.4` / `db5b9068` | HANDOFF 补齐 GravyMenu API（2.3）、修正字节数/章节版本；仅文档，代码逻辑同 0.2.3（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，132,608 字节，
-SHA256 `c3f863721204afd1fbb4d682193f1da33729c147a8f81f1572c55b84480b15ac`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，143,872 字节，
+SHA256 `db5b9068aab753dba5af767199ce4c7cf93c81d495d26719cc5a2c703261f9b1`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.2.3，重点：下拉右移 150 后的位置、左键连续重试是否稳定、冷启动卡顿（需日志 `backend picker`/`patched` 定位）；
+1. 按第 6 节实机验证 0.2.4，重点：下拉右移 150 后的位置、左键连续重试是否稳定、冷启动卡顿（需日志 `backend picker`/`patched` 定位）；
 2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
-3. 稳定后更新 README 验证清单。
+3. 冷加载 12s 若仍复现：抓 `LogOutput.log` 里 `patched ... (Xms)` / `backend picker row took Xms`，
+   并临时 `Translation/BackendPicker=false` 对比，确认是 GravyMenu 首次构建还是其它插件的
+   `AccessTools.TypeByName`；
+4. 稳定后更新 README 验证清单。
