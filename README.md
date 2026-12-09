@@ -83,9 +83,10 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `indextranslate`/`baidu`/`tencent`/`mymemory` 或 OpenAI 兼容（DeepSeek） |
 
 > **选择翻译后端**：GravyMenu 的「翻译接口 → 翻译后端」是一行可点击的文本（显示当前后端），
-> 点击后在下方展开八种后端的列表（当前项高亮、不透明黑底、无标题）；顺序是三个免密钥免登录
-> 的在前（IndexTranslate、谷歌、MyMemory），其余在后。F8 回退窗口里是同一组按钮。改完立即
-> 生效，不需要重启。
+> 点击后在下方展开八种后端的列表（当前项高亮、不透明黑底、无标题）；顺序是
+> Google → IndexTranslate → MyMemory（三个免密钥免登录）→ DeepL → 百度 → 腾讯 →
+> OpenAI → 自定义。F8 回退窗口里是同一组按钮。按钮/行文字用 `Google`、`IndexTranslate`、
+> `MyMemory`、`DeepL` 这类大小写混合的名字。改完立即生效，不需要重启。
 >
 > **Google 端点提示**：`translate.googleapis.com` 在中国大陆通常不可达，日志里会表现为
 > `request timed out` / `A task was canceled`。需要代理/镜像，或者改用百度、腾讯、
@@ -157,13 +158,20 @@ ProjectId = 0
 
 ```toml
 [Translation]
-Provider = "indextranslate"
+Provider = "IndexTranslate"
+
+[IndexTranslate]
+Endpoint = "https://index-translate.bilibili.com/v1/chat/completions"
+Model = "Index-Translate-35B-A3B"
+UserAgent = "Index-Translate-Client/1.0"
 ```
 
 - 使用 bilibili Index-Translate 的官方免费公网 API（`https://index-translate.bilibili.com/v1`），
-  OpenAI 兼容、**无需 API Key、无需登录**，模型为 `Index-Translate-35B-A3B`。
+  OpenAI 兼容、**无需 API Key、无需登录**，默认模型 `Index-Translate-35B-A3B`。
 - 插件会带官方客户端 UA `Index-Translate-Client/1.0`（服务在 WAF 后面），并在请求里关闭
-  思考（`enable_thinking=false`）；目标语言用中文指令描述。
+  思考（`enable_thinking=false`）；目标语言用中文名写进中文指令。
+- 配置组 `[IndexTranslate]` 在 GravyMenu 里排在 MyMemory 下面；`Endpoint`/`Model`/
+  `UserAgent` 都可改（F8 窗口同一组）。
 - 免费接口有社区共享的限流，高峰期可能超时或返回非 JSON；失败会显示为聊天行里的
   `× IndexTranslate …`，可左键重试或换后端。
 
@@ -203,7 +211,6 @@ Endpoint = "https://api.mymemory.translated.net/get"
 | `Style/ChatHeight` | `300` | 聊天框高度；拖动右下角后自动保存 |
 | `Style/InputLines` | `1` | 输入框显示行数（拖动输入框底部灰条后自动保存），>1 时自动换行 |
 | `Style/HideInputGrip` | `false` | 隐藏输入框底部的拖拽灰条（仅隐藏外观，仍可拖动） |
-| `Style/GripCornerColor` | 空 | 右下角缩放手柄补角颜色（`#RRGGBB`）；空=自动取聊天框背景色，取不到则不补角 |
 
 说明：
 

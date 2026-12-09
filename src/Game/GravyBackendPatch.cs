@@ -425,6 +425,13 @@ namespace SimpleTranslation
         /// <summary>Rebuilds the GravyMenu page so the row shows the new value.</summary>
         internal static void Rebuild(object builder)
         {
+            if (_panelInstance == null)
+            {
+                // The cache may have been cleared by a scan while the panel was
+                // closed; look the panel up once more before giving up.
+                RefreshRow();
+            }
+
             var panel = _panelInstance;
             if (panel == null || _rebuildMethod == null)
             {

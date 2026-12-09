@@ -19,8 +19,7 @@ namespace SimpleTranslation
     internal static class ChatPanelResize
     {
         internal const string GripName = "SimpleTranslationResizeGrip";
-        internal const string GripCornerName = "SimpleTranslationResizeCorner";
-        internal const float GripCornerSize = 30f;
+        internal const string GripClipName = "SimpleTranslationResizeClip";
         internal const float MinWidth = 260f;
         internal const float MaxWidth = 2400f;
         internal const float MinHeight = 120f;
@@ -78,7 +77,8 @@ namespace SimpleTranslation
                     return;
                 }
 
-                if (messagePanel.Rect.Find(GripName) != null)
+                if (Handles.ContainsKey(script) ||
+                    messagePanel.Rect.Find(GripClipName) != null)
                 {
                     return; // already installed
                 }
@@ -105,35 +105,56 @@ namespace SimpleTranslation
                 image.color = new Color(1f, 1f, 1f, 0.18f);
                 image.raycastTarget = true;
 
-                // Background-coloured square drawn UNDER the chat background, so
-                // the rounded bottom-right corner becomes square before the
-                // translucent triangle is drawn on top. It has to sit below the
-                // background: a patch on top blends with the background's own
-                // alpha and shows up as a dark block in bright scenes.
-                var cornerGo = new GameObject(GripCornerName);
-                var cornerRect = cornerGo.AddComponent<RectTransform>();
-                var cornerParent = backgroundRect != null && backgroundRect.parent != null
+                // Clip the triangle with the chat background's own shape: a
+                // Mask whose graphic is the background sprite (9-slice corners
+                // included) only lets the part of the triangle that overlaps
+                // the visible box through. No colour patch is drawn, so the
+                // rounded corner can never show a dark block.
+                var clipGo = new GameObject(GripClipName);
+                var clipRect = clipGo.AddComponent<RectTransform>();
+                var clipParent = backgroundRect != null && backgroundRect.parent != null
                     ? backgroundRect.parent as RectTransform
                     : messagePanel.Rect;
-                cornerRect.SetParent(cornerParent, false);
-                cornerRect.anchorMin = new Vector2(1f, 0f);
-                cornerRect.anchorMax = new Vector2(1f, 0f);
-                cornerRect.pivot = new Vector2(1f, 0f);
-                cornerRect.sizeDelta = new Vector2(GripCornerSize, GripCornerSize);
-                cornerRect.anchoredPosition = Vector2.zero;
-                if (backgroundRect != null && cornerParent == backgroundRect.parent)
+                clipRect.SetParent(clipParent, false);
+                var backgroundImage = backgroundRect != null
+                    ? backgroundRect.GetComponent<Image>()
+                    : null;
+                if (backgroundRect != null)
                 {
-                    cornerRect.SetSiblingIndex(backgroundRect.GetSiblingIndex());
+                    clipRect.anchorMin = backgroundRect.anchorMin;
+                    clipRect.anchorMax = backgroundRect.anchorMax;
+                    clipRect.pivot = backgroundRect.pivot;
+                    clipRect.offsetMin = backgroundRect.offsetMin;
+                    clipRect.offsetMax = backgroundRect.offsetMax;
+                }
+                else
+                {
+                    clipRect.anchorMin = new Vector2(1f, 0f);
+                    clipRect.anchorMax = new Vector2(1f, 0f);
+                    clipRect.pivot = new Vector2(1f, 0f);
+                    clipRect.sizeDelta = new Vector2(30f, 30f);
                 }
 
-                if (!FillCornerPatch(cornerGo, backgroundRect, settings))
+                var clipImage = clipGo.AddComponent<Image>();
+                if (backgroundImage != null)
                 {
-                    SimpleTranslationPlugin.Log?.LogInfo(
-                        "SimpleTranslation: resize corner patch skipped (no background colour; "
-                        + "set Style/GripCornerColor to square the corner).");
-                    UnityEngine.Object.Destroy(cornerGo);
-                    cornerRect = null;
+                    clipImage.sprite = backgroundImage.sprite;
+                    clipImage.type = backgroundImage.type;
                 }
+
+                clipImage.color = Color.white;
+                clipImage.raycastTarget = false;
+                var mask = clipGo.AddComponent<Mask>();
+                mask.showMaskGraphic = false;
+
+                // The grip is pinned to the clip's bottom-right corner, which is
+                // the visible box's bottom-right corner.
+                rect.SetParent(clipRect, false);
+                rect.anchorMin = new Vector2(1f, 0f);
+                rect.anchorMax = new Vector2(1f, 0f);
+                rect.pivot = new Vector2(1f, 0f);
+                rect.sizeDelta = new Vector2(30f, 30f);
+                rect.anchoredPosition = Vector2.zero;
 
                 var handle = go.AddComponent<ChatResizeHandle>();
                 handle.Initialize(
@@ -142,9 +163,10 @@ namespace SimpleTranslation
                     chatInput != null ? chatInput.Rect : null,
                     backgroundRect,
                     rect,
-                    cornerRect,
                     canvas,
                     settings);
+
+                SimpleTranslationPlugin.DebugLog("resize: grip clipped by chat background");
 
                 Handles[script] = handle;
                 SimpleTranslationPlugin.DebugLog("resize: grip installed");
@@ -207,73 +229,6 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Paints the corner patch with the chat background colour and returns
-        /// false when no usable colour can be found (then no patch is drawn at
-        /// all: a guessed colour looked like a dark block over the corner).
-        /// </summary>
-        private static bool FillCornerPatch(GameObject go, RectTransform background, PluginConfig settings)
-        {
-            var configured = settings != null ? settings.GripCornerColor.Value : null;
-            if (!string.IsNullOrWhiteSpace(configured) &&
-                ColorUtility.TryParseHtmlString(configured.Trim(), out var parsed))
-            {
-                parsed.a = 1f;
-                var explicitImage = go.AddComponent<Image>();
-                explicitImage.color = parsed;
-                explicitImage.raycastTarget = false;
-                SimpleTranslationPlugin.Log?.LogInfo(
-                    "SimpleTranslation: resize corner patch color=" + parsed);
-                return true;
-            }
-
-            var backgroundImage = background != null ? background.GetComponent<Image>() : null;
-            if (backgroundImage == null)
-            {
-                return false;
-            }
-
-            // Tinted background: the Image.color is the visible colour.
-            var tint = backgroundImage.color;
-            if (tint.a > 0.05f && !(tint.r > 0.92f && tint.g > 0.92f && tint.b > 0.92f))
-            {
-                tint.a = 1f;
-                var tintImage = go.AddComponent<Image>();
-                tintImage.color = tint;
-                tintImage.raycastTarget = false;
-                SimpleTranslationPlugin.Log?.LogInfo(
-                    "SimpleTranslation: resize corner patch tint=" + tint);
-                return true;
-            }
-
-            // The colour lives in the sprite (Image.color is white): sample one
-            // pixel through RawImage.uvRect, which works on non-readable
-            // textures because the GPU does the sampling.
-            var sprite = backgroundImage.sprite;
-            if (sprite != null && sprite.texture != null)
-            {
-                var rect = sprite.textureRect;
-                var texture = sprite.texture;
-                if (rect.width >= 2f && rect.height >= 2f)
-                {
-                    var raw = go.AddComponent<RawImage>();
-                    raw.texture = texture;
-                    raw.uvRect = new Rect(
-                        (rect.x + rect.width * 0.5f) / texture.width,
-                        (rect.y + rect.height * 0.5f) / texture.height,
-                        1f / texture.width,
-                        1f / texture.height);
-                    raw.color = Color.white;
-                    raw.raycastTarget = false;
-                    SimpleTranslationPlugin.Log?.LogInfo(
-                        "SimpleTranslation: resize corner patch sampled sprite pixel");
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>
         /// Right triangle, bottom-right half of the square cut by the
         /// top-right to bottom-left diagonal. Kept procedural so no asset file
         /// is needed and the color matches the old square grip.
@@ -312,7 +267,6 @@ namespace SimpleTranslation
         private RectTransform _inputPanel;
         private RectTransform _chatInput;
         private RectTransform _gripRect;
-        private RectTransform _cornerRect;
         private RectTransform _backgroundRect;
         private Canvas _canvas;
         private PluginConfig _settings;
@@ -330,7 +284,6 @@ namespace SimpleTranslation
             RectTransform chatInput,
             RectTransform background,
             RectTransform grip,
-            RectTransform corner,
             Canvas canvas,
             PluginConfig settings)
         {
@@ -339,7 +292,6 @@ namespace SimpleTranslation
             _chatInput = chatInput;
             _backgroundRect = background;
             _gripRect = grip;
-            _cornerRect = corner;
             _canvas = canvas;
             _settings = settings;
 
@@ -393,53 +345,25 @@ namespace SimpleTranslation
         private void FlushGrip()
         {
             var grip = _gripRect;
-            var panel = _messagePanel;
-            if (grip == null || panel == null)
+            if (grip == null)
             {
                 return;
             }
 
-            var offset = Vector2.zero;
-            if (_backgroundRect != null)
+            // The grip lives inside the mask clip (which already matches the
+            // chat background rect), so it only has to stay pinned to the
+            // clip's bottom-right corner.
+            if (Vector2.Distance(grip.anchoredPosition, Vector2.zero) > 0.1f)
             {
-                _backgroundRect.GetWorldCorners(_corners);
-                var local = panel.InverseTransformPoint(_corners[3]);
-                var rect = panel.rect;
-                offset = new Vector2(local.x - rect.xMax, local.y - rect.yMin);
+                grip.anchoredPosition = Vector2.zero;
             }
 
             if (!_loggedGrip)
             {
                 _loggedGrip = true;
                 SimpleTranslationPlugin.DebugLog(
-                    "resize: grip offset=" + offset.ToString("F1")
-                    + " panel=" + panel.rect
+                    "resize: grip pinned to clip corner"
                     + " background=" + (_backgroundRect != null ? _backgroundRect.rect.ToString() : "none"));
-            }
-
-            var pos = grip.anchoredPosition;
-            if (Vector2.Distance(pos, offset) > 0.1f)
-            {
-                grip.anchoredPosition = offset;
-            }
-
-            // Keep the corner patch on the background's bottom-right corner.
-            // It lives under the background (different parent is possible), so
-            // the position is derived from world corners instead of the grip.
-            if (_cornerRect != null && _backgroundRect != null)
-            {
-                var parent = _cornerRect.parent as RectTransform;
-                if (parent != null)
-                {
-                    _backgroundRect.GetWorldCorners(_corners);
-                    var local = parent.InverseTransformPoint(_corners[3]);
-                    var parentRect = parent.rect;
-                    var target = new Vector2(local.x - parentRect.xMax, local.y - parentRect.yMin);
-                    if (Vector2.Distance(_cornerRect.anchoredPosition, target) > 0.1f)
-                    {
-                        _cornerRect.anchoredPosition = target;
-                    }
-                }
             }
         }
 

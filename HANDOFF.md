@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.2.9**，构建 `fc8d1331`（151,040 字节）。
+> 最新：版本 **0.3.0**，构建 `a2a2aff1`（151,552 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -61,7 +61,7 @@ SimpleTranslation/
    │  ├─ NativeInputActions.cs # Rewired 原版按键
    │  └─ FontSupport.cs        # 中文 TMP fallback
    ├─ Translation/             # 缓存、服务、RichTextProtector
-   │  └─ Providers/            # 8 个后端（indextranslate/google/mymemory/deepl/baidu/tencent/openai/custom）
+   │  └─ Providers/            # 8 个后端（google/indextranslate/mymemory/deepl/baidu/tencent/openai/custom）
    └─ UI/SettingsWindow.cs     # F8 IMGUI 设置窗（GravyMenu 缺失时用）
 ```
 
@@ -161,11 +161,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   `GravyBackendPatch` **完全不 patch GravyMenu**，改为每秒扫描可见的 `GravyPanelScript`
   （`Resources.FindObjectsOfTypeAll` + `_visible`），深度优先找文本为「翻译后端」的
   TMP/TextWidget，取行容器 rect；点击由 `Tick` 用 `Input.GetMouseButtonDown` + 矩形命中
-  轮询，打开 `BackendMenu`（8 个后端、无标题、当前项高亮、程序化不透明黑底、IMGUI 兜底）。
-  原版 Spinner 会同时前进一格，`PollClick` 在 2 帧内把 `Provider` 恢复成点击前的值。
-  行内文字仍是 Spinner 的当前值（英文 id）；锚点 x = 行左边缘 + 150、y = 鼠标位置；
-  面板 pivot (0,1)，`position` 即左上角。`Translation/BackendPicker=false` 回原版
-  Spinner 点击；选中后写配置并 `GravyPanelScript.Rebuild()`（面板实例由扫描缓存）。
+  轮询，打开 `BackendMenu`。
+  **下拉顺序 0.3.0**：Google → IndexTranslate → MyMemory → DeepL → 百度 → 腾讯 →
+  OpenAI → 自定义；行内文字显示 Spinner 的当前值（`AcceptableValueList` 里存
+  `Google`/`IndexTranslate`/… 混合大小写，配置里写小写也认）。
+  锚点 x = 行左边缘 + 150、y = 鼠标位置；面板 pivot (0,1)，`position` 即左上角。
+  `Translation/BackendPicker=false` 回原版 Spinner 点击；选中后写
+  `Provider.Value = DisplayName(id)`（混合大小写）并 `GravyPanelScript.Rebuild()`。
 
 ---
 
@@ -277,39 +279,41 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     (de= attached=...)` 可确认）。MyMemory 免费额度**按 UTC 日**计：匿名 5000 字符/IP，
     带邮箱 50000；**当天额度用尽后再填邮箱不会清零当天计数**，只能等 UTC 次日 0 点或换
     后端。`MyMemoryEndpoint`/`MyMemoryEmail` 已加进 Reload 监听（改完即重建 provider）。
-22. **右下角缩放手柄的圆角**：0.2.8 的补角方块画在背景**上面**，且取不到色时退回深灰蓝，
-    半透明叠加后在亮场景变成黑块（用户实测）。0.2.9 改为：
-    - 方块挂在 `chat-background` 的父级，`SetSiblingIndex` 到**背景之前**（背景之下），
-      只从圆角外的透明区域露出，**不再与背景叠加**；
-    - 颜色按优先级：`Style/GripCornerColor`（#RRGGBB）→ 背景 `Image.color`（非白且
-      alpha>0.05，强制 alpha=1）→ 用 `RawImage.uvRect` 采样背景 sprite 中心 1 像素
-      （GPU 采样，不要求纹理可读）→ 都失败则**不补角**（宁可不补也不出现黑块）；
-    - 位置在 `FlushGrip` 里按 `chat-background` 的世界右下角换算到方块父级，跟随缩放。
-    日志 `resize corner patch color=/tint=/sampled sprite pixel/skipped` 可核对。
+22. **右下角缩放手柄的圆角**：0.2.8 的补角方块（画在背景上面、深色兜底）在亮场景是黑块，
+    0.2.9 放背景下面仍不理想。**0.3.0 直接删除补角**，改成「三角只渲染与聊天框重叠的
+    部分」：
+    - 建一个 `SimpleTranslationResizeClip`（`Image` 用 `chat-background` 的 sprite +
+      `Mask(showMaskGraphic=false)`），rect 复制背景的 anchor/pivot/offset；
+    - 三角（30×30）reparent 到 clip 内、贴 clip 右下角，于是**只有圆角内的部分显示**，
+      圆角外（天空）不再画半透明三角；
+    - `FlushGrip` 只把三角 `anchoredPosition` 归零（clip 已与背景同 rect），不再做世界角换算。
+    背景没有 sprite（纯色）时 Mask 形状是矩形，等同于矩形裁剪；日志
+    `resize: grip clipped by chat background`。
 23. **IndexTranslate 后端（免密钥免登录）**：Index-Translate 官方免费公网 API，OpenAI
     兼容：`POST https://index-translate.bilibili.com/v1/chat/completions`，model
-    `Index-Translate-35B-A3B`，无需 key/登录。两个必要细节：服务在 WAF 后面，请求必须带
-    官方客户端 UA `Index-Translate-Client/1.0`；模型是 Qwen3.5 系，请求里带
-    `enable_thinking=false`，若服务端仍只回 `reasoning_content` 则报错提示（只取
-    `choices[0].message.content`）。目标语言用 `TargetLanguage.DisplayName` 拼中文指令，
-    `temperature=0`、`max_tokens=1024`。下拉顺序：IndexTranslate / 谷歌 / MyMemory
-    （三个免密钥免登录）在前，其余在后；F8 窗口也按这个顺序列出。
+    `Index-Translate-35B-A3B`，无需 key/登录。必要细节：服务在 WAF 后面，请求必须带官方
+    客户端 UA `Index-Translate-Client/1.0`（可在 `IndexTranslate/UserAgent` 改）；模型是
+    Qwen3.5 系，请求里带 `enable_thinking=false`，若服务端仍只回 `reasoning_content`
+    则报错提示（只取 `choices[0].message.content`）。目标语言用中文名（简体中文/英语/…）
+    拼中文指令，`temperature=0`、`max_tokens=1024`。
+    **配置组**：`IndexTranslate/Endpoint`、`IndexTranslate/Model`、
+    `IndexTranslate/UserAgent`，Bind 顺序紧跟 MyMemory 之后，所以 GravyMenu 里这组排在
+    MyMemory 下面；F8 窗口切到 IndexTranslate 时也能改这三项。
 
 ---
 
-## 6. 待实机验证（0.2.9）
+## 6. 待实机验证（0.3.0）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
-3. 缩放手柄三角的直角边是否完全贴合消息框右/下边（日志 `resize: grip offset=…`，x 应约等于背景
-   外扩量、y 为负）；
+3. 缩放手柄三角是否只显示在聊天框内（圆角外不再有半透明三角），拖拽仍正常；
 4. 输入框从 1 行拖到多行，圆角半径是否保持不变（日志 `input bg: applied radius=20.0 … mult=…`，
    多行时再看 `ppuMult` 是否仍等于该值）；
 5. 输入框滚动条只在文本溢出时出现，且多行溢出时能真正滚动；
 6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
-8. GravyMenu 里「翻译后端」行是否可点击（行文字仍是原版 Spinner 值）、点开列表能选中、
-   选完行文字随 Rebuild 更新、重开菜单仍生效；
+8. GravyMenu 里「翻译后端」行是否可点击（行文字显示 `Google`/`IndexTranslate` 等混合
+   大小写）、点开列表能选中、选完行文字随 Rebuild 更新、重开菜单仍生效；
 9. 下拉是否贴在「翻译后端」行正下方（左边缘 +150）、不透明黑底、没有标题；
    点该行**任意位置**都打开下拉；原版 Spinner 的 next 会被 `PollClick` 在两帧内回滚；
    本插件页冷加载是否不再卡（本版完全不 patch GravyMenu）；
@@ -318,11 +322,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     （日志 `status overlay: retry '…' queued=true`）；右键复制（游戏右键切鼠标控制会同时触发）；
 11. GravyMenu「简单翻译」页 50 项完整显示；若冷加载仍卡，说明 12s 在 GravyMenu 自身
     （本插件已无 patch/控件/TypeByName），需 GravyMenuFork/Fast 分帧；
-12. 聊天框右下角：补角在**背景下面**，不叠加、不出现黑块；自动取色失败时日志
-    `resize corner patch skipped`，可在配置里填 `Style/GripCornerColor=#RRGGBB`；
+12. 聊天框右下角：**没有**补角方块/黑块，三角只在与聊天框重叠处显示（Mask 裁剪）；
+    若背景没有 sprite，裁剪等价于矩形（圆角处会露出一点三角）；
 13. MyMemory：填 Email 后日志出现 `mymemory quota finished (de= attached=True)`（确认
     邮箱已随请求发送）；若仍报错说明当日 UTC 配额已用尽，需等重置或换后端；
 14. IndexTranslate：选该后端直接翻译（无需任何 key），看 `[原文] => [译文]` 日志或聊天行；
+    若失败，看 `translate failed:` 里的 `IndexTranslate HTTP …`（WAF/限流/非 JSON）；
+    GravyMenu 里 `IndexTranslate` 配置组应排在 `MyMemory` 下面；
     若报 HTTP 4xx/非 JSON，抓 `IndexTranslate HTTP …` 原文看是否被 WAF 拦。
 
 ---
@@ -341,7 +347,7 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 - 启动时打印 ChatPatches 的 6 个 patch 与 `[NativeInput] registered …`；GravyMenu 就绪后
   （不再 patch）打印 `backend picker ready (no GravyMenu patches; row found by polling)`。
 - `chat reflection ready (ChatMessage=…, eventArgs=…)`（首次聊天反射初始化）；
-  `resize corner patch color=/tint=/sampled sprite pixel=/skipped`（手柄补角取色）；
+  `resize: grip clipped by chat background`（手柄裁剪安装，Debug）；
   `mymemory quota finished (de= attached=…)`（邮箱是否随请求发送）；
   `backend picker: row scan failed …`（扫描面板层级异常）。
   右键复制成功打印 `error copied to clipboard`。
@@ -377,19 +383,20 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.2.6` / `49a41a40` | HANDOFF 记录日志硬链接规则（排错直接读 `SimpleTranslation/LogOutput.log`）；仅文档，代码同 0.2.5 |
 | `0.2.7` / `a3552b9c` | GravyMenu 下拉改 **Postfix 叠点击层**（不再替换/新建行，修 12s 冷加载）、回滚 0.2.5 的高级项隐藏；`install.ps1` 显示已安装/待安装版本（build.sh 注入 AssemblyVersion） |
 | `0.2.8` / `4f66154b` | Postfix 改为**只记 rect、不创建任何 UGUI 控件**（点击走 Tick 轮询，修 12s 的控件来源）；`ChatReflection` 的 `AccessTools.TypeByName` 换 `FindType`（修另一处 12s 来源）；MyMemory 邮箱提示/`de=` 日志；右下角手柄加背景色直角补角 |
-| `0.2.9` / `fc8d1331` | **完全不 patch GravyMenu**（每秒轮询扫描 Provider 行 + 点击轮询，修 12s 冷加载）；新增 IndexTranslate 免密钥后端（8 个后端，免密钥三个排最前）；右下角补角改到背景**之下**、自动取色/配置色、取不到不补（最新） |
+| `0.2.9` / `fc8d1331` | **完全不 patch GravyMenu**（每秒轮询扫描 Provider 行 + 点击轮询，修 12s 冷加载）；新增 IndexTranslate 免密钥后端（8 个后端，免密钥三个排最前）；右下角补角改到背景**之下**、自动取色/配置色、取不到不补 |
+| `0.3.0` / `a2a2aff1` | 下拉顺序改 Google 第一；IndexTranslate 新增配置组（Bind 在 MyMemory 之后）；Provider 值/按钮文本支持混合大小写（`DisplayName`）；**删除补角**，三角用背景 sprite 做 Mask 只渲染与框重叠的部分（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，151,040 字节，
-SHA256 `fc8d13319dd5a503950cffba64acea36a932b593ec44d8a84c35131d025211cc`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，151,552 字节，
+SHA256 `a2a2aff19a3295814529a310c97c947771025aa282aa45b34410f3e57176be8e`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.2.9，重点：GravyMenu 页是否**彻底不卡**（本版完全不 patch
+1. 按第 6 节实机验证 0.3.0，重点：GravyMenu 页是否**彻底不卡**（本版完全不 patch
    GravyMenu；若仍卡就只能是 GravyMenu 自身的一次性构建，需要 Fork 分帧）；
-   点「翻译后端」行开下拉、Spinner 值是否被回滚；右下角补角是否不再有黑块；
-2. 若 0.2.9 打开仍卡 12s：看 `chat reflection ready` 出现在哪一帧（若在打开页面时出现，
+   点「翻译后端」行开下拉、Spinner 值是否被回滚；右下角三角是否只剩框内部分；
+2. 若 0.3.0 打开仍卡 12s：看 `chat reflection ready` 出现在哪一帧（若在打开页面时出现，
    说明还有代码路径
    提前初始化聊天反射）；此时抓完整 `LogOutput.log` 按时间点查 GravyMenu/其它插件；
 3. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的

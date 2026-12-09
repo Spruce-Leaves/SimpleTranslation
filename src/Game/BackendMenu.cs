@@ -28,12 +28,12 @@ namespace SimpleTranslation
         private const float PanelWidth = 300f;
 
         /// <summary>
-        /// Keyless/keyboard-free backends first (IndexTranslate, Google free
-        /// endpoint, MyMemory), then the ones that need an account/key.
+        /// Dropdown order: Google first, then the other keyless backends
+        /// (IndexTranslate, MyMemory), then the ones that need an account/key.
         /// </summary>
         internal static readonly string[] Ids =
         {
-            "indextranslate", "google", "mymemory", "deepl", "baidu", "tencent", "openai", "custom",
+            "google", "indextranslate", "mymemory", "deepl", "baidu", "tencent", "openai", "custom",
         };
 
         private static readonly Dictionary<string, string> Captions =
@@ -65,6 +65,35 @@ namespace SimpleTranslation
         internal static bool IsOpen
         {
             get { return _panel != null || _openImGui; }
+        }
+
+        /// <summary>
+        /// Mixed-case name for the IMGUI window and logs (the config value and
+        /// the dropdown ids stay lower case).
+        /// </summary>
+        internal static string DisplayName(string id)
+        {
+            switch ((id ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "indextranslate":
+                    return "IndexTranslate";
+                case "google":
+                    return "Google";
+                case "mymemory":
+                    return "MyMemory";
+                case "deepl":
+                    return "DeepL";
+                case "baidu":
+                    return "Baidu";
+                case "tencent":
+                    return "Tencent";
+                case "openai":
+                    return "OpenAI";
+                case "custom":
+                    return "Custom";
+                default:
+                    return id;
+            }
         }
 
         internal static string Caption(string id)
@@ -192,7 +221,9 @@ namespace SimpleTranslation
 
             if (!string.Equals(settings.Provider.Value, id, StringComparison.OrdinalIgnoreCase))
             {
-                settings.Provider.Value = id;
+                // Store the mixed-case name so the native GravyMenu spinner
+                // shows "IndexTranslate" instead of "indextranslate".
+                settings.Provider.Value = DisplayName(id);
                 try
                 {
                     settings.File.Save();

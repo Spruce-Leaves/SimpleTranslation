@@ -49,6 +49,10 @@ namespace SimpleTranslation
         public ConfigEntry<string> MyMemoryEndpoint { get; }
         public ConfigEntry<string> MyMemoryEmail { get; }
 
+        public ConfigEntry<string> IndexTranslateEndpoint { get; }
+        public ConfigEntry<string> IndexTranslateModel { get; }
+        public ConfigEntry<string> IndexTranslateUserAgent { get; }
+
         public ConfigEntry<string> CustomUrl { get; }
         public ConfigEntry<string> CustomMethod { get; }
         public ConfigEntry<string> CustomHeaders { get; }
@@ -66,7 +70,6 @@ namespace SimpleTranslation
         public ConfigEntry<float> ChatHeight { get; }
         public ConfigEntry<int> InputLines { get; }
         public ConfigEntry<bool> HideInputGrip { get; }
-        public ConfigEntry<string> GripCornerColor { get; }
 
         public volatile bool ReloadRequested;
 
@@ -110,8 +113,8 @@ namespace SimpleTranslation
                     + "mymemory 免密钥（匿名 5000/天，填 Contact Email 后 50000/天）。",
                     "翻译接口", "翻译后端",
                     new AcceptableValueList<string>(
-                        "indextranslate", "google", "mymemory", "deepl", "baidu", "tencent",
-                        "openai", "custom")));
+                        "Google", "IndexTranslate", "MyMemory", "DeepL", "Baidu", "Tencent",
+                        "OpenAI", "Custom")));
 
             RequestIntervalMs = config.Bind("Translation", "RequestIntervalMs", 150,
                 Label("两条翻译请求之间的最小间隔（毫秒），用于避免触发接口限流。", "翻译接口", "请求间隔（毫秒）"));
@@ -194,6 +197,21 @@ namespace SimpleTranslation
                 Label("可选联系邮箱，作为 de 参数提交：免费额度从 5000 提到 50000。留空=匿名调用。",
                     "MyMemory", "联系邮箱"));
 
+            // Bind order decides the GravyMenu section order, so this group sits
+            // directly below MyMemory.
+            IndexTranslateEndpoint = config.Bind("IndexTranslate", "Endpoint",
+                "https://index-translate.bilibili.com/v1/chat/completions",
+                Label("IndexTranslate 免费公网接口（OpenAI 兼容 chat/completions，无需 Key/登录）。",
+                    "IndexTranslate", "接口地址"));
+
+            IndexTranslateModel = config.Bind("IndexTranslate", "Model", "Index-Translate-35B-A3B",
+                Label("模型名，默认 Index-Translate-35B-A3B。", "IndexTranslate", "模型"));
+
+            IndexTranslateUserAgent = config.Bind("IndexTranslate", "UserAgent",
+                "Index-Translate-Client/1.0",
+                Label("请求 User-Agent。服务在 WAF 后面，官方客户端 UA 是 Index-Translate-Client/1.0。",
+                    "IndexTranslate", "User-Agent"));
+
             CustomUrl = config.Bind("Custom", "Url", "",
                 Label("自定义接口 URL。支持占位符 {text}、{text_url}、{source}、{target}。", "自定义接口", "接口 URL"));
 
@@ -244,11 +262,17 @@ namespace SimpleTranslation
             HideInputGrip = config.Bind("Style", "HideInputGrip", false,
                 Label("隐藏输入框底部的拖拽灰条（只隐藏外观，仍然可以拖动）。", "样式", "隐藏输入框拖拽条"));
 
-            GripCornerColor = config.Bind("Style", "GripCornerColor", "",
-                Label("右下角缩放手柄的补角颜色（#RRGGBB）。留空=自动从聊天框背景取色；"
-                    + "取不到时宁可不补角，避免在亮背景上出现深色方块。", "样式", "手柄补角颜色"));
 
             AttachReloadHandlers();
+
+            // Keep the stored value in the same mixed case the dropdown uses,
+            // so the native spinner shows "Google"/"IndexTranslate" instead of
+            // an old lowercase key. ResolveProviderId() lower-cases it again.
+            var normalized = BackendMenu.DisplayName(ResolveProviderId());
+            if (!string.Equals(Provider.Value, normalized, StringComparison.Ordinal))
+            {
+                Provider.Value = normalized;
+            }
         }
 
         public ChatTranslationMode ResolveMode()
@@ -328,6 +352,9 @@ namespace SimpleTranslation
             CustomResponsePath.SettingChanged += OnReloadSettingChanged;
             MyMemoryEndpoint.SettingChanged += OnReloadSettingChanged;
             MyMemoryEmail.SettingChanged += OnReloadSettingChanged;
+            IndexTranslateEndpoint.SettingChanged += OnReloadSettingChanged;
+            IndexTranslateModel.SettingChanged += OnReloadSettingChanged;
+            IndexTranslateUserAgent.SettingChanged += OnReloadSettingChanged;
             Proxy.SettingChanged += OnReloadSettingChanged;
         }
 

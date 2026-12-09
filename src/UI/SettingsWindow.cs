@@ -151,10 +151,10 @@ namespace SimpleTranslation
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4f);
-            GUILayout.Label("Translation backend (keyless first)");
+            GUILayout.Label("Translation backend (Google first, keyless next)");
             GUILayout.BeginHorizontal();
-            ProviderButton("indextranslate");
             ProviderButton("google");
+            ProviderButton("indextranslate");
             ProviderButton("mymemory");
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
@@ -175,6 +175,9 @@ namespace SimpleTranslation
             {
                 case "indextranslate":
                     GUILayout.Label("Free public API, no key and no login required.");
+                    TextField("Endpoint", _settings.IndexTranslateEndpoint);
+                    TextField("Model", _settings.IndexTranslateModel);
+                    TextField("User-Agent", _settings.IndexTranslateUserAgent);
                     break;
                 case "openai":
                     TextField("BaseUrl", _settings.OpenAiBaseUrl);
@@ -213,8 +216,6 @@ namespace SimpleTranslation
                     TextField("ResponsePath", _settings.CustomResponsePath);
                     break;
             }
-
-            TextField("Grip corner colour (#RRGGBB, empty = auto)", _settings.GripCornerColor);
 
             GUILayout.Space(4f);
             GUILayout.Label("Request interval (ms) / timeout (s) / retries");
@@ -334,7 +335,7 @@ namespace SimpleTranslation
                 GUI.backgroundColor = new Color(0.45f, 0.8f, 1f);
             }
 
-            if (GUILayout.Button(providerId))
+            if (GUILayout.Button(BackendMenu.DisplayName(providerId)))
             {
                 _settings.Provider.Value = providerId;
                 MarkDirty();

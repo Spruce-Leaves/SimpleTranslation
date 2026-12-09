@@ -22,11 +22,11 @@ namespace SimpleTranslation
     /// </summary>
     internal sealed class IndexTranslateProvider : HttpProviderBase
     {
-        private const string Endpoint =
+        private const string DefaultEndpoint =
             "https://index-translate.bilibili.com/v1/chat/completions";
 
-        private const string Model = "Index-Translate-35B-A3B";
-        private const string UserAgent = "Index-Translate-Client/1.0";
+        private const string DefaultModel = "Index-Translate-35B-A3B";
+        private const string DefaultUserAgent = "Index-Translate-Client/1.0";
 
         private static readonly Regex PrefixPattern = new Regex(
             @"^\s*(译文|翻译|translation|translated text)\s*[:：]\s*",
@@ -53,13 +53,33 @@ namespace SimpleTranslation
                 return string.Empty;
             }
 
-            var target = TargetLanguage.DisplayName(targetLanguage);
+            var endpoint = Config.IndexTranslateEndpoint.Value;
+            if (string.IsNullOrWhiteSpace(endpoint))
+            {
+                endpoint = DefaultEndpoint;
+            }
+
+            endpoint = endpoint.Trim();
+
+            var model = Config.IndexTranslateModel.Value;
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                model = DefaultModel;
+            }
+
+            var userAgent = Config.IndexTranslateUserAgent.Value;
+            if (string.IsNullOrWhiteSpace(userAgent))
+            {
+                userAgent = DefaultUserAgent;
+            }
+
+            var target = TargetName(targetLanguage);
             var prompt = "请把下面的文本翻译为" + target
                 + "。只输出译文，不要解释，不要加引号，保留原文的换行和标点。\n\n" + text;
 
             var body = new JObject
             {
-                ["model"] = Model,
+                ["model"] = model.Trim(),
                 ["temperature"] = 0.0,
                 ["max_tokens"] = 1024,
                 ["stream"] = false,
@@ -74,9 +94,10 @@ namespace SimpleTranslation
                 },
             };
 
-            using (var request = new HttpRequestMessage(HttpMethod.Post, Endpoint))
+            using (var request = new HttpRequestMessage(HttpMethod.Post, endpoint))
             {
-                request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+                request.Headers.TryAddWithoutValidation("User-Agent", userAgent.Trim());
+                request.Headers.TryAddWithoutValidation("Accept", "application/json");
                 request.Content = new StringContent(
                     body.ToString(Formatting.None),
                     Encoding.UTF8,
@@ -122,6 +143,43 @@ namespace SimpleTranslation
 
                     return Cleanup(content);
                 }
+            }
+        }
+
+        /// <summary>Chinese language name for the instruction prompt.</summary>
+        private static string TargetName(string code)
+        {
+            switch ((code ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "zh-cn":
+                case "zh":
+                    return "简体中文";
+                case "zh-tw":
+                case "zh-hant":
+                case "zh-hk":
+                    return "繁体中文";
+                case "en":
+                case "en-us":
+                case "en-gb":
+                    return "英语";
+                case "ja":
+                    return "日语";
+                case "ko":
+                    return "韩语";
+                case "ru":
+                    return "俄语";
+                case "fr":
+                    return "法语";
+                case "de":
+                    return "德语";
+                case "es":
+                    return "西班牙语";
+                case "pt":
+                    return "葡萄牙语";
+                case "it":
+                    return "意大利语";
+                default:
+                    return TargetLanguage.DisplayName(code);
             }
         }
 
