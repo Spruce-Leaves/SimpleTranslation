@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.1.6**，构建 `601d4145`（132,608 字节）。
+> 最新：版本 **0.1.7**，构建 `a49ac357`（132,608 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -15,7 +15,12 @@
 2. `./build.sh`，确认 `build/SimpleTranslation.dll` 更新；
 3. `git commit`（一句话说明改动）；
 4. 更新本文的版本、构建记录、最新 SHA256；
-5. 需要发布时生成 `dist/SimpleTranslation-X.Y.Z.zip`（`dist/` 已 gitignore）。
+5. 需要发布时生成 `dist/SimpleTranslation-X.Y.Z.zip`（`dist/` 已 gitignore）；
+6. 提交前自动扫描**本次新增行**里的密钥/隐私（`.githooks/pre-commit`，已用
+   `git config core.hooksPath .githooks` 启用）；已检查过的提交不重复扫描。
+   命中会阻止提交，改值或把**人工确认过的**误报写进 `.githooks/secret-allow.txt`；
+   紧急绕过用 `SKIP_SECRET_CHECK=1 git commit`。新克隆需重新执行一次
+   `git config core.hooksPath .githooks`。
 
 ---
 
@@ -36,6 +41,7 @@ SimpleTranslation/
 ├─ SimpleTranslation.csproj
 ├─ build.sh / build.ps1 / install.ps1
 ├─ README.md / HANDOFF.md / LICENSE
+├─ .githooks/            # pre-commit/commit-msg 密钥扫描（增量）
 └─ src/
    ├─ Plugin.cs           # 入口、Update、OnGUI、DebugLog
    ├─ PluginConfig.cs     # 全部配置 + gravy:label 中文标签
@@ -245,10 +251,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.1.3` / `3d556b26` | HANDOFF 精简重写（392→228 行），合并重复坑位、清理过时待办 |
 | `0.1.4` / `7b63b7a7` | 发送键换程序化正圆（Simple）；手柄贴可见背景外角；输入框圆角固定 20 单位 |
 | `0.1.5` / `41e4bb70` | 拖动停住不再被旧配置覆盖（时间窗抑制改互斥标志），松手立即落地 |
-| `0.1.6` / `601d4145` | 新增 MyMemory 免密钥后端（500 字节切分、responseStatus/quotaFinished 校验、auto 源语言探测、de 邮箱）（最新） |
+| `0.1.6` / `601d4145` | 新增 MyMemory 免密钥后端（500 字节切分、responseStatus/quotaFinished 校验、auto 源语言探测、de 邮箱） |
+| `0.1.7` / `a49ac357` | 新增提交前增量密钥/隐私扫描（`.githooks` pre-commit/commit-msg），历史基线已扫（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，132,608 字节，
-SHA256 `601d41459d9bc5f54df9ff68bd8cb8a5976f4497cdd4f3710b91445892db421b`。
+SHA256 `a49ac357a5600ad88fd0fa093705d95666fe76a83857e9bc2ef30c53b9f736d1`。
 
 ---
 

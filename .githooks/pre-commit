@@ -1,0 +1,12 @@
+#!/bin/sh
+# Pre-commit: scan only the lines this commit adds (already reviewed history is
+# never rescanned). See secret-scan.sh.
+set -u
+
+if [ "${SKIP_SECRET_CHECK:-0}" = "1" ]; then
+    echo "[secret-scan] skipped (SKIP_SECRET_CHECK=1)" >&2
+    exit 0
+fi
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+exec "$root/.githooks/secret-scan.sh" --staged
