@@ -220,23 +220,35 @@ namespace SimpleTranslation
             }
 
             var labelText = ReadLabel(root);
-            if (!string.IsNullOrEmpty(labelText) &&
-                labelText.IndexOf(RowLabel, StringComparison.Ordinal) >= 0)
+            if (IsProviderLabel(labelText))
             {
+                // Return the row container, not the first tall ancestor: the
+                // section container also includes the group header, and using
+                // it made clicks on the header open the picker (unstable,
+                // because whichever node the scan hit first decided the rect).
+                var labelHeight = Mathf.Max(1f, root.rect.height);
                 var parent = root.parent as RectTransform;
-                var fallback = root;
                 while (parent != null)
                 {
                     var height = parent.rect.height;
-                    if (height > 8f && height < 200f)
+                    if (height >= 1f)
                     {
-                        return parent;
+                        if (height >= labelHeight * 0.8f &&
+                            height <= labelHeight * 2.5f + 8f)
+                        {
+                            return parent;
+                        }
+
+                        if (height > labelHeight * 2.5f + 8f)
+                        {
+                            break;
+                        }
                     }
 
                     parent = parent.parent as RectTransform;
                 }
 
-                return fallback;
+                return root;
             }
 
             var count = root.childCount;
@@ -250,6 +262,31 @@ namespace SimpleTranslation
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// True for the Provider row's own label. The config description also
+        /// contains "翻译后端" and GravyMenu puts it in a tooltip, so a plain
+        /// Contains() used to match the tooltip (whose rect covers the whole
+        /// panel) and made clicks on group headers open the picker.
+        /// </summary>
+        private static bool IsProviderLabel(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return false;
+            }
+
+            var trimmed = text.Trim();
+            if (string.Equals(trimmed, RowLabel, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            // Tolerate short rich-text/formatting wrappers, but never a
+            // sentence-long description.
+            return trimmed.Length <= RowLabel.Length + 8 &&
+                   trimmed.IndexOf(RowLabel, StringComparison.Ordinal) >= 0;
         }
 
         /// <summary>
@@ -321,11 +358,10 @@ namespace SimpleTranslation
                 return;
             }
 
-            // The panel may have been opened since the last scan.
-            if (_rowRect == null || _rowRect.gameObject == null)
-            {
-                RefreshRow();
-            }
+            // Always re-scan: after a Rebuild the cached rect can point at a
+            // destroyed row (or an old position), which made the hit test fire
+            // on the wrong element.
+            RefreshRow();
 
             if (_rowRect == null || _rowRect.gameObject == null)
             {
