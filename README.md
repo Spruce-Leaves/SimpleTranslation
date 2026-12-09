@@ -69,7 +69,7 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `General/Mode` | `overwrite` | `overwrite` / `bilingual` / `bubble` |
 | `General/TargetLanguage` | `auto` | `auto` = 跟随游戏/系统语言；也可写 `zh-CN`、`zh-TW`、`en`、`ja` 等 |
 | `General/BilingualSeparator` | `\n` | 双语模式的分隔符；`\n` 为换行，`\t` 为制表符 |
-| `Translation/Provider` | `openai` | `openai` / `google` / `deepl` / `baidu` / `tencent` / `custom` |
+| `Translation/Provider` | `openai` | `openai` / `google` / `deepl` / `baidu` / `tencent` / `mymemory` / `custom` |
 | `Translation/Proxy` | `""` | 可选 HTTP 代理，如 `http://127.0.0.1:7890`；留空=跟随系统代理 |
 | `Translation/RequestIntervalMs` | `150` | 两条请求之间的最小间隔，避免限流 |
 | `Translation/TimeoutSeconds` | `12` | 单次请求超时 |
@@ -77,7 +77,7 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `Translation/CacheSize` | `1000` | 原文→译文的 LRU 缓存条数 |
 | `UI/Hotkey` | `F8` | 设置窗口的**兜底**物理键（Unity `KeyCode` 名称） |
 | `Translation/ReverseTargetLanguage` | `en-US` | 反向翻译目标语言（输入框按 `F7`/自定义键） |
-| `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `baidu`/`tencent` 或 OpenAI 兼容（DeepSeek） |
+| `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `baidu`/`tencent`/`mymemory` 或 OpenAI 兼容（DeepSeek） |
 
 > **Google 端点提示**：`translate.googleapis.com` 在中国大陆通常不可达，日志里会表现为
 > `request timed out` / `A task was canceled`。需要代理/镜像，或者改用百度、腾讯、
@@ -145,7 +145,28 @@ Region = "ap-guangzhou"
 ProjectId = 0
 ```
 
-### 3.6 样式（GravyMenu → 简单翻译 → 样式）
+### 3.6 MyMemory（免密钥）
+
+```toml
+[Translation]
+Provider = "mymemory"
+
+[MyMemory]
+Email = ""
+Endpoint = "https://api.mymemory.translated.net/get"
+```
+
+- 公共接口不需要 API Key；匿名每天 5000（字符/词，以官方为准），填 `Email` 后作为 `de`
+  参数提交，额度提到 50000。
+- 单次请求的 `q` 最多 **500 UTF-8 字节**（中文约 166 字），插件按 480 字节切分，
+  优先在空白/标点处断开，并把译文按原分隔符拼回。
+- HTTP 200 不代表成功：插件会校验 `responseStatus` 与 `quotaFinished`，把
+  `INVALID LANGUAGE PAIR`、`QUERY LENGTH LIMIT EXCEEDED`、额度用尽等转成可读错误。
+- `General/SourceLanguage` 为 `auto` 时，MyMemory 不支持自动检测，插件用本地脚本探测
+  （中/日/韩/俄/拉丁）来补源语言；检测结果与目标语言相同时直接返回原文，不消耗额度。
+- `ja-JP` 这类带地区的代码会被折成主语言码（中文保留 `zh-CN`/`zh-TW` 区分）。
+
+### 3.7 样式（GravyMenu → 简单翻译 → 样式）
 
 | 配置 | 默认 | 说明 |
 |---|---|---|
@@ -168,7 +189,7 @@ ProjectId = 0
 - **原文过长时**：如果原文本身在 `名字> ` 之后就换行了，译文自动改为顶格（不再悬挂缩进），避免双重缩进。
 - **聊天框缩放**：聊天框右下角有一个半透明把手，拖动改宽高，输入面板宽度随之变化；松手后尺寸写入配置，重启保留。
 
-### 3.7 反向翻译
+### 3.8 反向翻译
 
 在聊天输入框里输入文本后，按 **翻译键**（默认 `F7`，也是原版按键动作
 `SimpleTranslation_Translate Input`，可在 设置 → 按键 → Other 里改键），插件会把输入框
@@ -181,7 +202,7 @@ ProjectId = 0
 - 最后一项支持自定义语言代码（如 `en-US`、`zh-CN`），写入
   `Translation/ReverseTargetLanguage` 并即时生效。
 
-### 3.8 自定义 HTTP 接口
+### 3.9 自定义 HTTP 接口
 
 ```toml
 [Translation]

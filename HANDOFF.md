@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.1.5**，构建 `41e4bb70`（124,928 字节）。
+> 最新：版本 **0.1.6**，构建 `601d4145`（132,608 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -52,7 +52,7 @@ SimpleTranslation/
    │  ├─ LanguageMenu.cs       # 反向目标语言面板（两列、汉化）
    │  ├─ NativeInputActions.cs # Rewired 原版按键
    │  └─ FontSupport.cs        # 中文 TMP fallback
-   ├─ Translation/             # 缓存、服务、6 个 provider、RichTextProtector
+   ├─ Translation/             # 缓存、服务、7 个 provider、RichTextProtector
    └─ UI/SettingsWindow.cs     # F8 IMGUI 设置窗（GravyMenu 缺失时用）
 ```
 
@@ -112,7 +112,10 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   反向翻译在 EN 按钮上叠加 100%→10% 渐隐蓝环，失败变纯红环，再按 F7 重试。
 - **反向翻译**：输入框文本 → F7 → `ReverseTargetLanguage`（默认 en-US）→ 写回；结果不写缓存，
   成功后清 in-flight 以便再次触发。
-- **6 后端**：OpenAI 兼容 / Google / DeepL / 百度 / 腾讯 / 自定义 HTTP；`Translation/Proxy` 显式代理。
+- **7 后端**：OpenAI 兼容 / Google / DeepL / 百度 / 腾讯 / MyMemory（免密钥）/ 自定义 HTTP；
+  `Translation/Proxy` 显式代理。MyMemory 单次 q 上限 500 字节（按 480 切分并保留分隔符），
+  必须校验 `responseStatus`/`quotaFinished`（HTTP 200 也可能是错误文本），源语言 auto 用本地
+  脚本探测，`MyMemory/Email` 作为 `de=` 把额度 5000 提到 50000。
 - **聊天框布局**：`ChatLayout.DetachRectStyle` 删除实例样式中的 rect/padding 属性，
   `ApplyPanel` 每帧写 anchor/pivot/size/position；消息框高 = `ChatHeight - (InputLines-1)*LineHeight`，
   `LineHeight` 为 TMP 实测字体行高（约 26.88px），`ChatHeight` 是 1 行时高度。
@@ -241,16 +244,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.1.2` / `9914db31` | 蓝圈放大、滚动条仅溢出、发送键正圆、三角 4/3、程序化输入框圆角 |
 | `0.1.3` / `3d556b26` | HANDOFF 精简重写（392→228 行），合并重复坑位、清理过时待办 |
 | `0.1.4` / `7b63b7a7` | 发送键换程序化正圆（Simple）；手柄贴可见背景外角；输入框圆角固定 20 单位 |
-| `0.1.5` / `41e4bb70` | 拖动停住不再被旧配置覆盖（时间窗抑制改互斥标志），松手立即落地（最新） |
+| `0.1.5` / `41e4bb70` | 拖动停住不再被旧配置覆盖（时间窗抑制改互斥标志），松手立即落地 |
+| `0.1.6` / `601d4145` | 新增 MyMemory 免密钥后端（500 字节切分、responseStatus/quotaFinished 校验、auto 源语言探测、de 邮箱）（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，124,928 字节，
-SHA256 `41e4bb7000be0353949302c335a4dd8230f1878c23e0abcf8ead384ba22fd3e6`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，132,608 字节，
+SHA256 `601d41459d9bc5f54df9ff68bd8cb8a5976f4497cdd4f3710b91445892db421b`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.1.5，重点看拖动停住是否静止、发送键圆形、多行输入框圆角；
+1. 按第 6 节实机验证 0.1.6，重点：MyMemory 实际连通性/额度提示、拖动停住是否静止、发送键圆形、多行输入框圆角；
 2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
 3. 稳定后更新 README 验证清单。

@@ -45,6 +45,9 @@ namespace SimpleTranslation
         public ConfigEntry<int> TencentProjectId { get; }
         public ConfigEntry<string> TencentEndpoint { get; }
 
+        public ConfigEntry<string> MyMemoryEndpoint { get; }
+        public ConfigEntry<string> MyMemoryEmail { get; }
+
         public ConfigEntry<string> CustomUrl { get; }
         public ConfigEntry<string> CustomMethod { get; }
         public ConfigEntry<string> CustomHeaders { get; }
@@ -97,9 +100,11 @@ namespace SimpleTranslation
 
             Provider = config.Bind("Translation", "Provider", "openai",
                 WithOptions(
-                    "翻译后端：openai / google / deepl / baidu / tencent / custom。",
+                    "翻译后端：openai / google / deepl / baidu / tencent / mymemory / custom。"
+                    + "mymemory 免密钥（匿名 5000/天，填 Contact Email 后 50000/天）。",
                     "翻译接口", "翻译后端",
-                    new AcceptableValueList<string>("openai", "google", "deepl", "baidu", "tencent", "custom")));
+                    new AcceptableValueList<string>(
+                        "openai", "google", "deepl", "baidu", "tencent", "mymemory", "custom")));
 
             RequestIntervalMs = config.Bind("Translation", "RequestIntervalMs", 150,
                 Label("两条翻译请求之间的最小间隔（毫秒），用于避免触发接口限流。", "翻译接口", "请求间隔（毫秒）"));
@@ -173,6 +178,14 @@ namespace SimpleTranslation
 
             TencentEndpoint = config.Bind("Tencent", "Endpoint", "https://tmt.tencentcloudapi.com",
                 Label("腾讯机器翻译接口地址。", "腾讯翻译", "接口地址"));
+
+            MyMemoryEndpoint = config.Bind("MyMemory", "Endpoint",
+                "https://api.mymemory.translated.net/get",
+                Label("MyMemory 公共接口地址（无需 API Key）。", "MyMemory", "接口地址"));
+
+            MyMemoryEmail = config.Bind("MyMemory", "Email", "",
+                Label("可选联系邮箱，作为 de 参数提交：免费额度从 5000 提到 50000。留空=匿名调用。",
+                    "MyMemory", "联系邮箱"));
 
             CustomUrl = config.Bind("Custom", "Url", "",
                 Label("自定义接口 URL。支持占位符 {text}、{text_url}、{source}、{target}。", "自定义接口", "接口 URL"));

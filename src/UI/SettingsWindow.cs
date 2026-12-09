@@ -160,6 +160,9 @@ namespace SimpleTranslation
             GUILayout.BeginHorizontal();
             ProviderButton("baidu");
             ProviderButton("tencent");
+            ProviderButton("mymemory");
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
             ProviderButton("custom");
             GUILayout.EndHorizontal();
 
@@ -193,6 +196,10 @@ namespace SimpleTranslation
                     TextField("Region", _settings.TencentRegion);
                     IntField("ProjectId", _settings.TencentProjectId);
                     TextField("Endpoint", _settings.TencentEndpoint);
+                    break;
+                case "mymemory":
+                    TextField("Endpoint", _settings.MyMemoryEndpoint);
+                    TextField("Email (de, optional)", _settings.MyMemoryEmail);
                     break;
                 case "custom":
                     TextField("Url", _settings.CustomUrl);
