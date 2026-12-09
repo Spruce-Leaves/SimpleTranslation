@@ -73,7 +73,6 @@ namespace SimpleTranslation
             var state = GetState(original);
             state.Pending = true;
             state.Error = null;
-            RemoveHandlers(state);
         }
 
         /// <summary>Called when a chat row widget has been created.</summary>
@@ -89,11 +88,6 @@ namespace SimpleTranslation
             {
                 state.Rows.Add(row);
             }
-
-            if (!state.Pending && !string.IsNullOrEmpty(state.Error))
-            {
-                EnsureHandler(row, original, state.Error);
-            }
         }
 
         /// <summary>Translation finished: drop the failure state for the row.</summary>
@@ -104,9 +98,8 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (States.TryGetValue(original, out var state))
+            if (States.TryGetValue(original, out _))
             {
-                RemoveHandlers(state);
                 States.Remove(original);
             }
         }
@@ -125,11 +118,6 @@ namespace SimpleTranslation
             state.Mode = mode;
             state.LastWidth = float.NaN;
             state.Rows.RemoveAll(row => row == null);
-
-            for (var i = 0; i < state.Rows.Count; i++)
-            {
-                EnsureHandler(state.Rows[i], original, state.Error);
-            }
         }
 
         /// <summary>Requeues the message after a failure.</summary>
@@ -144,7 +132,6 @@ namespace SimpleTranslation
             var state = GetState(original);
             state.Pending = true;
             state.Error = null;
-            RemoveHandlers(state);
             service.Enqueue(original);
         }
 
@@ -211,6 +198,92 @@ namespace SimpleTranslation
             {
                 _applyPending = false;
                 ChatRowRegistry.ApplyAll();
+            }
+
+            HandleClicks();
+        }
+
+        /// <summary>
+        /// Polls the mouse instead of relying on EventSystem handlers: the row's
+        /// TMP text also raycasts and the UGUI buttons were skipped or delayed,
+        /// which is why retry needed an ever growing number of clicks. A raw hit
+        /// test on the row rect is deterministic.
+        /// </summary>
+        private static void HandleClicks()
+        {
+            try
+            {
+                var left = Input.GetMouseButtonDown(0);
+                var right = Input.GetMouseButtonDown(1);
+                if (!left && !right)
+                {
+                    return;
+                }
+
+                var mouse = Input.mousePosition;
+                var canvas = SimpleTranslationPlugin.ChatCanvas;
+                Camera camera = null;
+                if (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+                {
+                    camera = canvas.worldCamera;
+                }
+
+                foreach (var pair in States)
+                {
+                    var state = pair.Value;
+                    if (state.Pending || string.IsNullOrEmpty(state.Error))
+                    {
+                        continue;
+                    }
+
+                    for (var i = 0; i < state.Rows.Count; i++)
+                    {
+                        var row = state.Rows[i];
+                        if (row == null || row.Rect == null)
+                        {
+                            continue;
+                        }
+
+                        if (!RectTransformUtility.RectangleContainsScreenPoint(row.Rect, mouse, camera))
+                        {
+                            continue;
+                        }
+
+                        if (left)
+                        {
+                            Retry(pair.Key);
+                        }
+                        else
+                        {
+                            CopyError(state.Error);
+                        }
+
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog("status overlay: click failed: " + ex.Message);
+            }
+        }
+
+        private static void CopyError(string error)
+        {
+            if (string.IsNullOrEmpty(error))
+            {
+                return;
+            }
+
+            try
+            {
+                GUIUtility.systemCopyBuffer = error;
+                SimpleTranslationPlugin.Log?.LogInfo(
+                    "SimpleTranslation: error copied to clipboard");
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog("status overlay: copy failed: " + ex.Message);
             }
         }
 
@@ -337,87 +410,6 @@ namespace SimpleTranslation
             }
 
             return state;
-        }
-
-        private const string ClickName = "SimpleTranslationErrorClick";
-
-        /// <summary>
-        /// Failed rows become the click surface: left click retries, right click
-        /// copies the full error. A transparent UGUI Image is stretched over the
-        /// row on top of the text (a Button on the row object itself was flaky
-        /// because the TMP text also raycasts and the events raced).
-        /// </summary>
-        private static void EnsureHandler(Widget row, string original, string error)
-        {
-            if (row == null || row.Rect == null)
-            {
-                return;
-            }
-
-            try
-            {
-                var existing = row.Rect.Find(ClickName);
-                if (existing != null)
-                {
-                    var old = existing.GetComponent<ErrorClickHandler>();
-                    if (old != null)
-                    {
-                        old.Error = error;
-                        return;
-                    }
-                }
-
-                var go = new GameObject(ClickName);
-                var rect = go.AddComponent<RectTransform>();
-                rect.SetParent(row.Rect, false);
-                rect.anchorMin = Vector2.zero;
-                rect.anchorMax = Vector2.one;
-                rect.offsetMin = Vector2.zero;
-                rect.offsetMax = Vector2.zero;
-                rect.SetAsLastSibling();
-
-                var image = go.AddComponent<Image>();
-                image.color = new Color(0f, 0f, 0f, 0.002f);
-                image.raycastTarget = true;
-
-                var button = go.AddComponent<Button>();
-                button.targetGraphic = image;
-                button.transition = Selectable.Transition.None;
-                button.onClick.AddListener(() => Retry(original));
-
-                var handler = go.AddComponent<ErrorClickHandler>();
-                handler.Error = error;
-                handler.Label = null;
-            }
-            catch (Exception ex)
-            {
-                SimpleTranslationPlugin.DebugLog("status overlay: row handler failed: " + ex.Message);
-            }
-        }
-
-        private static void RemoveHandlers(RowState state)
-        {
-            for (var i = 0; i < state.Rows.Count; i++)
-            {
-                var row = state.Rows[i];
-                if (row == null || row.Rect == null)
-                {
-                    continue;
-                }
-
-                try
-                {
-                    var child = row.Rect.Find(ClickName);
-                    if (child != null)
-                    {
-                        UnityEngine.Object.Destroy(child.gameObject);
-                    }
-                }
-                catch
-                {
-                    // The row may already be gone.
-                }
-            }
         }
 
         private static Sprite RingSprite
@@ -562,69 +554,6 @@ namespace SimpleTranslation
             texture.SetPixels32(pixels);
             texture.Apply();
             return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
-        }
-    }
-
-    /// <summary>
-    /// Right click copies the full failure text; left click is handled by the
-    /// Button on the same GameObject (retry).
-    /// </summary>
-    internal sealed class ErrorClickHandler : MonoBehaviour, IPointerClickHandler
-    {
-        public string Error;
-        public TextMeshProUGUI Label;
-
-        private string _restore;
-        private float _restoreAt;
-        private bool _pending;
-
-        public void OnPointerClick(PointerEventData eventData)
-        {
-            if (eventData == null || eventData.button != PointerEventData.InputButton.Right)
-            {
-                return;
-            }
-
-            if (string.IsNullOrEmpty(Error))
-            {
-                return;
-            }
-
-            try
-            {
-                GUIUtility.systemCopyBuffer = Error;
-                SimpleTranslationPlugin.DebugLog("status overlay: error copied to clipboard");
-            }
-            catch (Exception ex)
-            {
-                SimpleTranslationPlugin.DebugLog("status overlay: copy failed: " + ex.Message);
-            }
-
-            if (Label != null)
-            {
-                if (!_pending)
-                {
-                    _restore = Label.text;
-                }
-
-                _pending = true;
-                _restoreAt = Time.unscaledTime + 1.5f;
-                Label.text = "已复制到剪贴板";
-            }
-        }
-
-        private void Update()
-        {
-            if (!_pending || Time.unscaledTime < _restoreAt)
-            {
-                return;
-            }
-
-            _pending = false;
-            if (Label != null && _restore != null)
-            {
-                Label.text = _restore;
-            }
         }
     }
 

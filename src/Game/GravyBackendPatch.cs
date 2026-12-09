@@ -316,6 +316,10 @@ namespace SimpleTranslation
                         left = Mathf.Clamp(mouse.x - 150f, 0f, Mathf.Max(0f, Screen.width - 300f));
                     }
 
+                    // The panel is left-aligned with the row; shift it right by
+                    // half its width so it sits under the row's centre/left half
+                    // as the user prefers.
+                    left = Mathf.Clamp(left + 150f, 0f, Mathf.Max(0f, Screen.width - 300f));
                     return new Vector2(left, top);
                 }
             }

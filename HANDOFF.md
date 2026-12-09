@@ -1,7 +1,7 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.2.2**，构建 `4ba84b28`（144,896 字节）。
+> 最新：版本 **0.2.3**，构建 `c3f86372`（143,872 字节）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -150,9 +150,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   反射 patch `ConfigTab.AddEntry`，用 `MenuBuilder.Text` 画一行「翻译后端　xxx ▾」并在其上
   叠 UGUI 点击层（**不用 `Buttons`**：它首次调用会触发 GravyMenu 控件工厂 ≈12s），点击打开
   原生面板 `BackendMenu`（7 个后端、无标题、当前项高亮、程序化不透明黑底、IMGUI 兜底）。
-  面板锚点 x = 该行左边缘、y = 鼠标位置；面板 pivot 是 (0,1)，`position` 直接就是左上角
-  （不要再加半个面板高度，否则会低 ~120px）。`Translation/BackendPicker=false` 可回到原版
-  Spinner。选中后写配置并重建菜单。
+  面板锚点 x = 该行左边缘 + 150（贴按钮中/左半边）、y = 鼠标位置；面板 pivot 是 (0,1)，
+  `position` 直接就是左上角（不要再加半个面板高度，否则会低 ~120px）。
+  `Translation/BackendPicker=false` 可回到原版 Spinner。选中后写配置并重建菜单。
 
 ---
 
@@ -233,10 +233,12 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     「× 错误」直接拼进行的 RichText：双语拼在译文行（与 `IndentAndWrap` 同款缩进）、
     覆写拼在 `名字> ` 之后（format 已带名字）、气泡放 tooltip。截断用 TMP
     `GetPreferredValues` 二分到当前行宽；聊天栏拖宽后延迟 0.25s `ApplyAll` 重算。
-    点击面是行内**最上层的透明 UGUI Image**（挂 `Button` 左键重试 + `ErrorClickHandler` 右键
-    复制）——直接给行对象加 Button 不稳，因为 TMP 文本也吃 raycast、事件会抢。
-    气泡模式 `Apply` 也要重写行 RichText（原文），否则从其它模式切过来会残留错误行。
-    右键还会触发游戏自己的「切换鼠标控制」（Rewired 直接读设备，UGUI 拦不住），但复制仍会执行。
+    点击**不走 EventSystem**：行的 TMP 文本也吃 raycast，UGUI 的 Button 会被跳过/延迟，表现
+    就是「点一两次能重试、之后要越点越多」。改为在 `ChatStatusOverlay.Tick` 里轮询
+    `Input.GetMouseButtonDown` + `RectTransformUtility.RectangleContainsScreenPoint(row.Rect)`
+    命中失败行 → 左键 `Retry`、右键复制。气泡模式 `Apply` 也要重写行 RichText（原文），
+    否则从其它模式切过来会残留错误行。右键仍会同时触发游戏自己的「切换鼠标控制」
+    （Rewired 直接读设备，拦不住），但复制一定执行。
 
 ---
 
@@ -252,10 +254,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
 8. GravyMenu 里「翻译后端」行是否变成按钮、点开列表能选中、选完行文字即时更新、重开菜单仍生效；
-9. 下拉是否贴在「翻译后端」行正下方、左侧对齐、不透明黑底、没有标题；
-   冷启动若仍卡 12s，先关 `Translation/BackendPicker` 对比，再看日志 `backend picker row took`；
+9. 下拉是否贴在「翻译后端」行正下方（左边缘 +150）、不透明黑底、没有标题；
+   冷启动若仍卡，先关 `Translation/BackendPicker` 对比，再看日志 `backend picker row took`；
 10. 失败提示：双语在译文行（缩进/字号/行高与消息一致）、覆写在名字后、气泡在 tooltip；
-    拖宽聊天栏时截断长度跟着变；左键点行重试、右键复制（游戏右键切鼠标控制会同时触发）。
+    拖宽聊天栏时截断长度跟着变；左键点失败行重试（连续重试也应每次一次就中）、右键复制
+    （游戏右键切鼠标控制会同时触发）。
 
 ---
 
@@ -291,16 +294,17 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.1.9` / `05100106` | 失败提示按模式定位（双语译文行/覆写名字后/气泡 tooltip）、按实时宽度截断、右键复制；下拉贴行下方 + 75% 黑底 |
 | `0.2.0` / `89f70eae` | 失败提示改为写进行 RichText（与消息同字号/行高/缩进）；下拉按按钮行 rect 定位 + 背景 Image 拉伸 |
 | `0.2.1` / `2cdf9fd8` | 下拉改 Text 行 + UGUI 点击层（规避 Buttons 首次 12s）、去标题、程序化不透明黑底、锚点用鼠标 y；气泡模式重置行文本 |
-| `0.2.2` / `4ba84b28` | 下拉锚点去掉半高补偿（低 125px）、点击面改行内透明 Image、`FindType` 替代 `AccessTools.TypeByName`（冷加载 12s）、新增 BackendPicker 开关与耗时日志（最新） |
+| `0.2.2` / `4ba84b28` | 下拉锚点去掉半高补偿（低 125px）、点击面改行内透明 Image、`FindType` 替代 `AccessTools.TypeByName`（冷加载 12s）、新增 BackendPicker 开关与耗时日志 |
+| `0.2.3` / `c3f86372` | 下拉右移 150、点击改为原始鼠标轮询（不再依赖 EventSystem/UGUI Button）（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，132,608 字节，
-SHA256 `4ba84b28133502bfa5d87d013b9e557e601d5f0408eb9684bf3fd13148202635`。
+SHA256 `c3f863721204afd1fbb4d682193f1da33729c147a8f81f1572c55b84480b15ac`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.2.2，重点：下拉是否贴到按钮行下方（不再低 125px）、点击面是否稳定、冷启动卡顿归因（BackendPicker 开关对比）；
+1. 按第 6 节实机验证 0.2.3，重点：下拉右移 150 后的位置、左键连续重试是否稳定、冷启动卡顿（需日志 `backend picker`/`patched` 定位）；
 2. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
 3. 稳定后更新 README 验证清单。
