@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.5.4**，构建 `7320ef8c`（247,808 字节）。
-> HANDOFF 最后修订：2026-12（0.5.4：语言排除黑名单）。
+> 最新：版本 **0.5.5**，构建 `3f8fcb34`（249,856 字节）。
+> HANDOFF 最后修订：2026-12（0.5.5：反向翻译跟随聚焦输入框）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -226,7 +226,14 @@ SimpleTranslation/
     误认成新原文，切回原文时不生效（0.5.3 修）。
 20. **反向翻译失效**：聊天栏场景重建后 `ChatUi._script` 可能指向旧实例 → `ReadInput()` 空 →
     按键静默 return；`ChatUi.EnsureAlive()`（0.5s）重装。Rewired action 可能丢失 → 自定义
-    绑定键失效，`ReverseHotkey` 物理兜底；语言面板位置 clamp。
+    绑定键失效，`ReverseHotkey` 物理兜底；语言面板位置 clamp。0.5.5 起改为**跟随玩家实际
+    聚焦的输入框**：`ChatUi.Tick()` 每帧从 `EventSystem.currentSelectedGameObject` 向上找
+    `InputWidget`（`chat-input`）记为 `_lastChatInput`；`ReadInput/WriteInput/GetContext` 用
+    `ResolveInput()`（聚焦框 → `_script` 的 `chat-input` → 扫描所有聊天栏、优先有文本的）。
+    `EnsureAlive` 先跟随聚焦框所属的 `MultiplayerChatScript`，再用 `InjectedAlive()`
+    （按钮/label/`chat-input` 是否还在）识别“script 还活着但注入物已被重建销毁”的情况；
+    `CreateLanguageButton` 发现同名按钮时走 `RebindLanguageButton` 重绑 `onClick` 到当前
+    `GetContext()`（旧闭包会用旧聊天栏的 context，面板建在不可见的 canvas 上，点了像没反应）。
 21. **语言排除（0.5.4）**：`General/ExcludedLanguages`（逗号分隔，`zh-CN`/`en-US` 归一化成
     `zh`/`en`，缓存到 `SettingChanged`）。`LanguageDetector` 离线识别：Unicode 脚本
     （汉字/假名/韩文/西里尔/阿拉伯/泰/希伯来/天城文）优先，拉丁语系用停用词 + 变音字符
@@ -238,7 +245,7 @@ SimpleTranslation/
 
 ---
 
-## 6. 待实机验证（0.5.4，精简）
+## 6. 待实机验证（0.5.5，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -255,7 +262,10 @@ SimpleTranslation/
     点击即时切换（不用关面板）、换载具/重开面板正常。
 7. 语言排除：`ExcludedLanguages=en` 后英文消息/简介/载具说明保持原文且日志无对应请求；
    中文/日文仍照常翻译；清空配置后恢复。检测器已用 27 条多语言样本做离线测试（27/27）。
-8. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
+8. 反向翻译长会话：多次进出飞行/换服务器后，输入框打字 + F7 仍能翻译写回；EN 按钮能打开
+   语言菜单且面板在屏幕内可点；日志出现 `chat ui: following the focused input to a new chat
+   bar` / `lang btn: rebound to the live chat bar` 即走了新路径。
+9. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
 
 ---
 
@@ -295,10 +305,11 @@ SimpleTranslation/
 | `0.5.1` / `b6f3480b` | 开启/名称结果时主动 `RepaintList`（后证实 `UpdateView` 不重跑已存在行） |
 | `0.5.2` / `82727acc` | `RepaintNames` 直写列表译名；载具说明翻译 |
 | `0.5.3` / `c85424a4` | 名称每帧重写（`RowNames` + `LateTick`/`UpdateView` Postfix）；载具说明切回原文；按钮与关闭按钮等距 |
-| `0.5.4` / `7320ef8c` | 语言排除黑名单：本地语言检测 + `Enqueue`/`TryGetVisible` 双层过滤（最新） |
+| `0.5.4` / `7320ef8c` | 语言排除黑名单：本地语言检测 + `Enqueue`/`TryGetVisible` 双层过滤 |
+| `0.5.5` / `3f8fcb34` | 反向翻译跟随聚焦输入框；`EnsureAlive` 识别注入物被重建；语言按钮重绑（最新） |
 
-最新：`build/SimpleTranslation.dll`，247,808 字节，
-SHA256 `7320ef8cce1e556d6763fccee8d0010a81fb7f359572cc95931f5c244c9adcbb`。
+最新：`build/SimpleTranslation.dll`，249,856 字节，
+SHA256 `3f8fcb34753b658dd09e75f484f47a943c4de202ba496b4b5b8032d1d50f8508`。
 
 ---
 

@@ -4,6 +4,7 @@ using Assets.Scripts.Flight.UI;
 using Jundroo.Juicy.Widgets;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace SimpleTranslation
@@ -17,6 +18,7 @@ namespace SimpleTranslation
         private const string ButtonName = "SimpleTranslationLangButton";
 
         private static MultiplayerChatScript _script;
+        private static InputWidget _lastChatInput;
         private static TextMeshProUGUI _label;
         private static Scrollbar _inputScrollbar;
         private static RectTransform _langButtonRect;
@@ -123,6 +125,35 @@ namespace SimpleTranslation
             // TMP_InputField.ChildLayout (see InputWidget.set_Padding), so the
             // viewport must stay at offset 0 or the padding is applied twice
             // and the text is pushed out of the row.
+        }
+
+        /// <summary>
+        /// Records the chat input the player is actually typing into. After a
+        /// scene change the cached chat script can point at an older chat bar
+        /// while the live one is a different instance; the focused input is the
+        /// reliable source of truth for read/write and for the language menu.
+        /// </summary>
+        public static void Tick()
+        {
+            try
+            {
+                var system = EventSystem.current;
+                var selected = system != null ? system.currentSelectedGameObject : null;
+                if (selected == null)
+                {
+                    return;
+                }
+
+                var widget = selected.GetComponentInParent<InputWidget>();
+                if (widget != null && IsChatInput(widget))
+                {
+                    _lastChatInput = widget;
+                }
+            }
+            catch
+            {
+                // never break the game's UI loop
+            }
         }
 
         /// <summary>
@@ -456,13 +487,13 @@ namespace SimpleTranslation
 
         public static string ReadInput()
         {
-            var input = GetInput();
+            var input = ResolveInput();
             return input != null ? input.Text : null;
         }
 
         public static void WriteInput(string text)
         {
-            var input = GetInput();
+            var input = ResolveInput();
             if (input != null)
             {
                 input.Text = text ?? string.Empty;
@@ -499,7 +530,26 @@ namespace SimpleTranslation
         /// </summary>
         public static void EnsureAlive()
         {
-            if (_script != null && _script.Widget != null)
+            // The focused chat input tells us which chat bar is really live.
+            // The cached script may still be a valid, hidden instance from an
+            // earlier scene, which kept ReadInput() empty and the language
+            // button invisible until the UI was rebuilt by hand.
+            var last = _lastChatInput;
+            if (last != null && last.gameObject != null &&
+                last.gameObject.activeInHierarchy)
+            {
+                var owner = last.GetComponentInParent<MultiplayerChatScript>();
+                if (owner != null && !ReferenceEquals(owner, _script) &&
+                    IsUsable(owner))
+                {
+                    SimpleTranslationPlugin.DebugLog(
+                        "chat ui: following the focused input to a new chat bar");
+                    Install(owner);
+                    return;
+                }
+            }
+
+            if (IsUsable(_script) && InjectedAlive())
             {
                 return;
             }
@@ -507,17 +557,36 @@ namespace SimpleTranslation
             try
             {
                 var all = Resources.FindObjectsOfTypeAll<MultiplayerChatScript>();
+                MultiplayerChatScript fallback = null;
                 for (var i = 0; i < all.Length; i++)
                 {
                     var script = all[i];
-                    if (script != null && script.Widget != null &&
-                        script.gameObject.activeInHierarchy)
+                    if (!IsUsable(script) ||
+                        script.gameObject == null ||
+                        !script.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    if (script.Widget.FindWidget("chat-input") != null)
                     {
                         SimpleTranslationPlugin.DebugLog(
                             "chat ui: re-installing on a rebuilt chat bar");
                         Install(script);
                         return;
                     }
+
+                    if (fallback == null)
+                    {
+                        fallback = script;
+                    }
+                }
+
+                if (fallback != null)
+                {
+                    SimpleTranslationPlugin.DebugLog(
+                        "chat ui: re-installing on a chat bar without chat-input");
+                    Install(fallback);
                 }
             }
             catch (Exception ex)
@@ -525,6 +594,43 @@ namespace SimpleTranslation
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "chat ui: alive check failed: " + ex);
             }
+        }
+
+        private static bool IsUsable(MultiplayerChatScript script)
+        {
+            if (script == null || script.gameObject == null)
+            {
+                return false;
+            }
+
+            var widget = script.Widget;
+            if (widget == null)
+            {
+                return false;
+            }
+
+            var rect = widget.Rect;
+            return rect != null && rect.gameObject != null;
+        }
+
+        /// <summary>
+        /// True while the pieces this plugin injected into the chat bar still
+        /// exist. A rebuilt chat bar destroys them without destroying the
+        /// script object, so the script check alone never noticed.
+        /// </summary>
+        private static bool InjectedAlive()
+        {
+            if (_langButtonRect == null || _langButtonRect.gameObject == null)
+            {
+                return false;
+            }
+
+            if (_label == null || _label.gameObject == null)
+            {
+                return false;
+            }
+
+            return GetInput() != null;
         }
 
         public static void CacheCanvas(Canvas canvas)
@@ -537,8 +643,99 @@ namespace SimpleTranslation
 
         public static Jundroo.Juicy.IWidgetContext GetContext()
         {
+            // Prefer the script that owns the live chat input: after a scene
+            // change the cached _script may be an older, hidden chat bar, and
+            // a menu built in its context opens outside the visible canvas.
+            var input = ResolveInput();
+            if (input != null)
+            {
+                var owner = input.GetComponentInParent<MultiplayerChatScript>();
+                var ownerWidget = owner != null ? owner.Widget : null;
+                if (ownerWidget != null)
+                {
+                    return ownerWidget.Context;
+                }
+            }
+
             var root = _script != null ? _script.Widget : null;
             return root != null ? root.Context : null;
+        }
+
+        /// <summary>
+        /// The live chat input: the one the player last typed into, else the
+        /// one under the cached chat bar, else any chat bar that currently
+        /// holds text (several script instances can exist across scenes).
+        /// </summary>
+        private static InputWidget ResolveInput()
+        {
+            var last = _lastChatInput;
+            if (last != null && last.gameObject != null &&
+                last.gameObject.activeInHierarchy)
+            {
+                return last;
+            }
+
+            var input = GetInput();
+            if (input != null && input.gameObject != null)
+            {
+                return input;
+            }
+
+            try
+            {
+                var all = Resources.FindObjectsOfTypeAll<MultiplayerChatScript>();
+                InputWidget fallback = null;
+                for (var i = 0; i < all.Length; i++)
+                {
+                    var script = all[i];
+                    if (script == null || script.Widget == null ||
+                        script.gameObject == null ||
+                        !script.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    var candidate = script.Widget.FindWidget("chat-input") as InputWidget;
+                    if (candidate == null || candidate.gameObject == null ||
+                        !candidate.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrEmpty(candidate.Text))
+                    {
+                        return candidate;
+                    }
+
+                    if (fallback == null)
+                    {
+                        fallback = candidate;
+                    }
+                }
+
+                return fallback;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "chat ui: input lookup failed: " + ex);
+                return null;
+            }
+        }
+
+        private static bool IsChatInput(InputWidget widget)
+        {
+            if (widget == null || widget.gameObject == null)
+            {
+                return false;
+            }
+
+            if (string.Equals(widget.Id, "chat-input", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return widget.GetComponentInParent<MultiplayerChatScript>() != null;
         }
 
         private static InputWidget GetInput()
@@ -577,8 +774,13 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (inputPanel.Rect.Find(ButtonName) != null)
+            var existing = inputPanel.Rect.Find(ButtonName) as RectTransform;
+            if (existing != null)
             {
+                // A rebuilt chat bar can keep the injected button object while
+                // its callback still closes over the old script. Rebind it to
+                // the live context instead of leaving a dead button on screen.
+                RebindLanguageButton(existing);
                 return;
             }
 
@@ -657,25 +859,57 @@ namespace SimpleTranslation
             button.targetGraphic = image;
             button.onClick.AddListener(() => LanguageMenu.Open(GetContext(), ButtonScreenPosition(rect)));
 
-            var textGo = new GameObject("Label");
-            var textRect = textGo.AddComponent<RectTransform>();
-            textRect.SetParent(rect, false);
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-
-            _label = textGo.AddComponent<TextMeshProUGUI>();
-            _label.font = TMP_Settings.defaultFontAsset;
-            _label.fontSize = 16f;
-            _label.alignment = TextAlignmentOptions.Center;
-            _label.color = Color.white;
-            _label.raycastTarget = false;
+            _label = CreateLanguageLabel(rect);
             _label.text = ShortLanguage();
 
             SimpleTranslationPlugin.Log?.LogInfo(
                 "SimpleTranslation: language button installed (panel width="
                 + Mathf.RoundToInt(inputPanel.Rect.rect.width) + ")");
+        }
+
+        private static void RebindLanguageButton(RectTransform existing)
+        {
+            _langButtonRect = existing;
+
+            var label = existing.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label == null)
+            {
+                label = CreateLanguageLabel(existing);
+            }
+
+            _label = label;
+            _label.text = ShortLanguage();
+
+            var button = existing.GetComponent<Button>();
+            if (button != null)
+            {
+                button.onClick.RemoveAllListeners();
+                button.onClick.AddListener(
+                    () => LanguageMenu.Open(GetContext(), ButtonScreenPosition(existing)));
+            }
+
+            CacheCanvas(existing.GetComponentInParent<Canvas>());
+            SimpleTranslationPlugin.DebugLog("lang btn: rebound to the live chat bar");
+        }
+
+        private static TextMeshProUGUI CreateLanguageLabel(RectTransform parent)
+        {
+            var textGo = new GameObject("Label");
+            var textRect = textGo.AddComponent<RectTransform>();
+            textRect.SetParent(parent, false);
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+
+            var label = textGo.AddComponent<TextMeshProUGUI>();
+            label.font = TMP_Settings.defaultFontAsset;
+            label.fontSize = 16f;
+            label.alignment = TextAlignmentOptions.Center;
+            label.color = Color.white;
+            label.raycastTarget = false;
+            label.text = ShortLanguage();
+            return label;
         }
 
         /// <summary>

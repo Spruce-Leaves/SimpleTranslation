@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.5.4";
+        public const string PluginVersion = "0.5.5";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -126,6 +126,7 @@ namespace SimpleTranslation
                 _lastFrameTime = now;
 
                 Translations.Pump(OnTranslationArrived);
+                ChatUi.Tick();
                 NativeInputActions.Tick();
                 ServerDescriptionTranslation.Tick();
                 MultiplayerSettingsTranslation.Tick();

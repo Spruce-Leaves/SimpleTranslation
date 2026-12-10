@@ -230,7 +230,7 @@ Endpoint = "https://api.mymemory.translated.net/get"
 ### 3.9 反向翻译
 
 在聊天输入框里输入文本后，按 **翻译键**（默认 `F7`，也是原版按键动作
-`SimpleTranslation_Translate Input`，可在 设置 → 按键 → Other 里改键），插件会把输入框
+`SimpleTranslation_TranslateInput`，可在 设置 → 按键 → Other 里改键），插件会把输入框
 文本翻译成 `Translation/ReverseTargetLanguage`（默认 `en-US`）并写回输入框，发送前可再确认。
 
 输入框右侧、发送键左边有一个圆形语言按钮：
@@ -239,6 +239,10 @@ Endpoint = "https://api.mymemory.translated.net/get"
   it / tr / ar / hi）点一下即切换；
 - 最后一项支持自定义语言代码（如 `en-US`、`zh-CN`），写入
   `Translation/ReverseTargetLanguage` 并即时生效。
+
+> **长会话/场景切换**：进出飞行、切换服务器后聊天栏会重建。插件会跟随你实际聚焦的
+> 聊天输入框（每帧记录 `EventSystem` 选区）读/写文本，并自动把 EN 按钮和按键绑到新的
+> 聊天栏，不需要重开游戏或重进服务器。
 
 ### 3.10 自定义 HTTP 接口
 
@@ -362,7 +366,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.5.4 loaded.
+   SimpleTranslation 0.5.5 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
