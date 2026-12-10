@@ -75,6 +75,7 @@ namespace SimpleTranslation
         public ConfigEntry<bool> OtherTranslationEnabled { get; }
         public ConfigEntry<bool> ServerDescriptionTranslation { get; }
         public ConfigEntry<bool> MultiplayerSettingsTranslation { get; }
+        public ConfigEntry<bool> CraftInstructionsTranslation { get; }
 
         public volatile bool ReloadRequested;
 
@@ -285,6 +286,10 @@ namespace SimpleTranslation
             MultiplayerSettingsTranslation = config.Bind("OtherTranslation", "MultiplayerSettings", true,
                 Label("飞行中「服务器设置」页：在服务器名称后显示翻译按钮，切换服务器名称/简介的译文。",
                     "其他翻译", "服务器设置页翻译"));
+
+            CraftInstructionsTranslation = config.Bind("OtherTranslation", "CraftInstructions", true,
+                Label("飞行中载具说明（Craft Instructions）面板：在「自动打开」勾选按钮左侧显示翻译按钮。",
+                    "其他翻译", "载具说明翻译"));
 
 
             AttachReloadHandlers();

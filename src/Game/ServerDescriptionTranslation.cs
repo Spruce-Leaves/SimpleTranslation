@@ -91,6 +91,8 @@ namespace SimpleTranslation
             new HashSet<string>(StringComparer.Ordinal);
         private static readonly HashSet<string> PrefetchNameInFlight =
             new HashSet<string>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, string> TranslatedNames =
+            new Dictionary<string, string>(StringComparer.Ordinal);
         private static float _nextPrefetchScan;
         private static float _nextPrefetchEnqueue;
 
@@ -208,14 +210,18 @@ namespace SimpleTranslation
                                  result.Original, _nameOriginal, StringComparison.Ordinal))
                     {
                         _nameTranslation = result.Translation;
+                        TranslatedNames[result.Original] = result.Translation;
                         if (_translate)
                         {
                             EnsureNameShown();
+                            RepaintNames();
                             TranslationRing.Hide(_buttonRoot);
                         }
                     }
                     else if (wasName)
                     {
+                        TranslatedNames[result.Original] = result.Translation;
+                        RepaintNames();
                         RepaintList();
                     }
 
@@ -268,12 +274,14 @@ namespace SimpleTranslation
             if (isName)
             {
                 _nameTranslation = result.Translation;
+                TranslatedNames[result.Original] = result.Translation;
                 SimpleTranslationPlugin.DebugLog(
                     "server description name: [" + result.Original + "] => ["
                     + result.Translation + "]");
                 if (_translate)
                 {
                     EnsureNameShown();
+                    RepaintNames();
                     RepaintList();
                 }
 
@@ -509,6 +517,7 @@ namespace SimpleTranslation
             PrefetchSeen.Clear();
             PrefetchInFlight.Clear();
             PrefetchNameInFlight.Clear();
+            TranslatedNames.Clear();
             _nextTitleRescan = 0f;
         }
 
@@ -770,6 +779,7 @@ namespace SimpleTranslation
                     StartName();
                 }
 
+                RepaintNames();
                 RepaintList();
                 SimpleTranslationPlugin.DebugLog("server description: translate on");
             }
@@ -785,6 +795,7 @@ namespace SimpleTranslation
             _translate = false;
             TranslationRing.Hide(_buttonRoot);
             RestoreName();
+            RestoreAllNames();
             RepaintList();
 
             if (_descriptionText == null || string.IsNullOrEmpty(_original))
@@ -862,8 +873,9 @@ namespace SimpleTranslation
                 !string.IsNullOrWhiteSpace(cached))
             {
                 _nameTranslation = cached;
+                TranslatedNames[_nameOriginal] = cached;
                 EnsureNameShown();
-                RepaintList();
+                RepaintNames();
                 return;
             }
 
@@ -1356,6 +1368,139 @@ namespace SimpleTranslation
             {
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "server description: list hook failed: " + ex);
+            }
+        }
+
+        /// <summary>
+        /// Paints every list row whose current text has a cached translation.
+        /// UpdateView alone does NOT re-run CreateListItem for rows that
+        /// already exist, so relying on it left the first list paint
+        /// untranslated until the game rebuilt the rows itself.
+        /// </summary>
+        private static void RepaintNames()
+        {
+            if (!_translate || _dialog == null)
+            {
+                return;
+            }
+
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null)
+            {
+                return;
+            }
+
+            var all = ListTexts();
+            if (all == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < all.Length; i++)
+            {
+                var tmp = all[i];
+                if (tmp == null || tmp == _descriptionText || tmp == _titleText ||
+                    !tmp.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                var text = tmp.text;
+                if (string.IsNullOrEmpty(text) ||
+                    !translations.TryGet(text, out var translated) ||
+                    string.IsNullOrWhiteSpace(translated) ||
+                    string.Equals(text, translated, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var textWidget = tmp.GetComponent<TextWidget>();
+                if (textWidget != null)
+                {
+                    textWidget.Text = translated;
+                }
+                else
+                {
+                    tmp.text = translated;
+                }
+            }
+        }
+
+        /// <summary>Turns every painted name back into its original text.</summary>
+        private static void RestoreAllNames()
+        {
+            if (_dialog == null || TranslatedNames.Count == 0)
+            {
+                return;
+            }
+
+            var all = ListTexts();
+            if (all == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < all.Length; i++)
+            {
+                var tmp = all[i];
+                if (tmp == null || tmp == _descriptionText || tmp == _titleText ||
+                    !tmp.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                var text = tmp.text;
+                if (string.IsNullOrEmpty(text))
+                {
+                    continue;
+                }
+
+                string original = null;
+                foreach (var pair in TranslatedNames)
+                {
+                    if (string.Equals(pair.Value, text, StringComparison.Ordinal))
+                    {
+                        original = pair.Key;
+                        break;
+                    }
+                }
+
+                if (original == null)
+                {
+                    continue;
+                }
+
+                var textWidget = tmp.GetComponent<TextWidget>();
+                if (textWidget != null)
+                {
+                    textWidget.Text = original;
+                }
+                else
+                {
+                    tmp.text = original;
+                }
+            }
+        }
+
+        private static TMP_Text[] ListTexts()
+        {
+            var list = ListControlField?.GetValue(_dialog);
+            if (list == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var rect = list.GetType().GetProperty("Rect")?.GetValue(list)
+                           as RectTransform;
+                return rect != null
+                    ? rect.GetComponentsInChildren<TMP_Text>(true)
+                    : null;
+            }
+            catch
+            {
+                return null;
             }
         }
 

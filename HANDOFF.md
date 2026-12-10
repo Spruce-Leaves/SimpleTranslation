@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.5.1**，构建 `b6f3480b`（228,864 字节）。
-> HANDOFF 最后修订：2026-12（0.5.1：首次开启翻译立即重绘名称）。
+> 最新：版本 **0.5.2**，构建 `82727acc`（235,008 字节）。
+> HANDOFF 最后修订：2026-12（0.5.2：名称直接按缓存重写；新增载具说明翻译）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -64,6 +64,7 @@ SimpleTranslation/
    │  ├─ MultiplayerSettingsTranslation.cs # 飞行中服务器设置页名称/简介翻译
    │  ├─ TranslationIcon.cs    # 嵌入 Translation.png（染白 + bbox 裁剪）
    │  ├─ TranslationRing.cs    # 翻译按钮的加载环/红环/错误浮窗
+   │  ├─ CraftInstructionsTranslation.cs # 飞行中载具说明翻译按钮
    │  └─ FontSupport.cs        # 中文 TMP fallback
    ├─ Translation/             # 缓存、服务、RichTextProtector
    │  └─ Providers/            # 8 个后端（google/indextranslate/mymemory/deepl/baidu/tencent/openai/custom）
@@ -194,6 +195,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   0.08s/个入队；`CreateListItem` 包装对每行名称查缓存并写译文，名称结果到达后
   `RepaintList()` 刷新所有行；切换服务器时 `SyncText`/`SyncName` 先查缓存，命中即显示，
   只有缓存未命中才发选中请求并显示加载环。预翻译结果不显示环、失败不关闭翻译状态。
+- **载具说明翻译（0.5.2）**：飞行中 `CraftInstructionsScript`（XML `CraftInstructionsDialog`）
+  的说明字段 `_instructionsText`（TextWidget，`craft-instructions-text`）会被游戏在打开/
+  换载具时重写；`SyncText` 每 0.15s 检测并恢复译文。翻译按钮挂在 dialog 根、每帧用
+  `_autoRect.TransformPoint(-43,0)` 放到 `show-on-startup-button`（35×35）左侧，
+  按钮 35×35、图标 28、环 50/线宽 10（与服务器按钮同款）；状态与服务器浏览器独立。
 
 ---
 
@@ -457,10 +463,20 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     0.5.1：首次开启翻译时列表行不会自己重走 `CreateListItem`，所以 `Toggle` 开启、
     `StartName` 缓存命中、选中名称结果到达后都主动 `RepaintList()`，否则要等列表自身刷新
     一次才显示译名。
+    0.5.2：实测 `ListControl.UpdateView` **不会**为已存在的行重跑 `CreateListItem`，所以
+    `RepaintList()` 并不能更新已有名称。改为 `RepaintNames()`：直接遍历 `ListControl.Rect`
+    下的 TMP，`Translations.TryGet(tmp.text)` 命中就写译文；关闭时 `RestoreAllNames()` 按
+    `TranslatedNames`（原文→译文）反查写回原文。`CreateListItem` 包装只负责新行。
+35. **载具说明翻译（0.5.2）**：面板 `CraftInstructionsScript`（XML `CraftInstructionsDialog`）
+    的说明字段 `_instructionsText`（TextWidget，`craft-instructions-text`），自动打开按钮
+    `_showOnStart`（Widget，`show-on-startup-button`，35×35，tooltip “Show when an aircraft
+    is loaded…”）。翻译按钮挂 dialog 根（不参与标题栏布局），每帧
+    `_autoRect.TransformPoint(-(35+8),0)` 放到勾选按钮左侧；按钮 35×35、图标 28、
+    环 50/线宽 10。`_instructionsText.Text` 被游戏重写时 `SyncText` 恢复译文；状态独立。
 
 ---
 
-## 6. 待实机验证（0.5.1）
+## 6. 待实机验证（0.5.2）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -524,6 +540,10 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     （名称优先，简介随后）；点选任意服务器，简介立即可见译文（缓存命中，不出现加载环）；
     只有缓存未命中的当前服务器才显示环；某台预翻译失败不影响其它服务器、也不关闭翻译；
     关闭翻译后列表所有名称恢复原文。
+25. 名称与载具说明（0.5.2）：打开服务器浏览器直接开启翻译、不刷新列表，名称也应立即/
+    陆续变成译文；关闭后所有名称回原文。飞行中打开有说明的载具，Craft Instructions 面板
+    “自动打开”勾选左侧出现 35×35 翻译按钮（灰），点击后说明变译文、按钮变白，再点还原；
+    关闭/重开面板、换载具后仍正常；翻译中显示 50px 加载环，失败红环 + 浮窗。
 
 ---
 
@@ -596,10 +616,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.4.3` / `1c6eed20` | 改为**包装 `ListControl.CreateListItem`** 在行创建时直接写译名（第二个参数是 `ListItem<T>` 池包装，需取 `.ListItem.Name`），并记住选中行 widget 供结果到达后直写；两个翻译按钮加载环直径再 +10px（服务器 62、设置页 42） |
 | `0.4.4` / `7453b1ce` | 安装 `CreateListItem` 包装后主动 `SyncName()` + `RepaintList()`（`UpdateView`）触发已存在行重绘；选中服务器变化时也重绘；环改为按直径生成纹理，**线宽固定**（服务器 10px、设置页 6px） |
 | `0.5.0` / `0b2940cd` | 启用翻译后**预翻译列表中所有服务器名称与简介**（`ListControl.Items` 收集，名称优先、0.08s/个入队，简介按 `UpdateSelectedStatus` 格式重建完整文本）；列表行对任意名称写缓存译文，结果到达自动 `RepaintList`；切换服务器即时显示缓存译文；**加载环/红环只跟随当前选中服务器**（预翻译不显示环、失败不关闭翻译） |
-| `0.5.1` / `b6f3480b` | 修“第一次开启翻译名称不更新、刷新一次才出现”：`Toggle` 开启、`StartName` 缓存命中、选中名称结果到达后都主动 `RepaintList()`，不再等列表自身刷新才走 `CreateListItem` 包装（最新） |
+| `0.5.1` / `b6f3480b` | 修“第一次开启翻译名称不更新、刷新一次才出现”：`Toggle` 开启、`StartName` 缓存命中、选中名称结果到达后都主动 `RepaintList()`，不再等列表自身刷新才走 `CreateListItem` 包装 |
+| `0.5.2` / `82727acc` | 名称更新改为 `RepaintNames()` 直接遍历列表文本按缓存写译名（`UpdateView` 不会重跑已存在行的 `CreateListItem`，0.5.1 的 RepaintList 无效）；关闭时 `RestoreAllNames()` 恢复原文；新增**载具说明翻译**（`CraftInstructionsScript`，按钮在自动打开勾选左侧，35×35/图标 28/环 50）（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，228,864 字节，
-SHA256 `b6f3480b113f6af9ca3065564f8a7643a7ffb320ec96275b39da82e2c24d415d`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，235,008 字节，
+SHA256 `82727acc9472dd4d16939d11ce0428fbfe2ce526480992417d29d6a7f0c88207`。
 
 ---
 

@@ -281,6 +281,16 @@ ResponsePath = "data.translations.0.text"
 反向翻译相关：若游戏内按键动作在加入服务器后失效，`Translation/ReverseHotkey`
 （默认 `F7`）是物理兜底键；在 设置→按键→Other 里改过绑定，就把这里改成同一个键。
 
+### 3.12 载具说明翻译
+
+飞行中打开带有说明的载具时，`Craft Instructions` 面板标题栏的「自动打开」勾选按钮左侧会
+出现一个 35×35 的翻译按钮（与勾选按钮同大，图标/加载环样式同服务器浏览器）：
+
+- 点击后把载具说明翻译成 `General/TargetLanguage` 并替换显示，再点还原；
+- 翻译中显示加载环，失败显示红环并在按钮下方浮窗显示错误；
+- 不翻译时图标灰色，开启后变白；关闭/重开面板、换载具后状态保持；
+- 配置：`OtherTranslation/CraftInstructions`（默认 `true`）。
+
 ---
 
 ## 4. 中文字体
@@ -342,7 +352,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.5.1 loaded.
+   SimpleTranslation 0.5.2 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived

@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.5.1";
+        public const string PluginVersion = "0.5.2";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -129,6 +129,7 @@ namespace SimpleTranslation
                 NativeInputActions.Tick();
                 ServerDescriptionTranslation.Tick();
                 MultiplayerSettingsTranslation.Tick();
+                CraftInstructionsTranslation.Tick();
 
                 if (Time.unscaledTime >= _nextChatCheck)
                 {
@@ -194,6 +195,11 @@ namespace SimpleTranslation
                     return;
                 }
 
+                if (CraftInstructionsTranslation.TryAccept(result))
+                {
+                    return;
+                }
+
                 if (result.IsFailure)
                 {
                     if (result.IsReverse)
@@ -243,6 +249,7 @@ namespace SimpleTranslation
             {
                 ServerDescriptionTranslation.Shutdown();
                 MultiplayerSettingsTranslation.Shutdown();
+                CraftInstructionsTranslation.Shutdown();
             }
             catch
             {
