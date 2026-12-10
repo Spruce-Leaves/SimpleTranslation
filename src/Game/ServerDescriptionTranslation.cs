@@ -76,6 +76,21 @@ namespace SimpleTranslation
         private static float _nextTitleRescan;
         private static float _errorUntil;
         private static float _nextNameDiag;
+        private static float _nextRepaintLog;
+
+        /// <summary>
+        /// Row widget -> original server name, recorded by the CreateListItem
+        /// hook. ListControl.UpdateView repaints row texts and the list is the
+        /// only place that knows the clean original name of each row (the
+        /// visible text may already be a translation), so the translation has
+        /// to be re-applied from this table on every repaint and every frame.
+        /// </summary>
+        private static readonly Dictionary<Widget, string> RowNames =
+            new Dictionary<Widget, string>();
+
+        /// <summary>Cached row TMPs; rebuilt periodically so the per-frame repaint does not allocate.</summary>
+        private static TMP_Text[] _listTmpCache;
+        private static float _nextListTmpScan;
 
         private sealed class PrefetchItem
         {
@@ -337,15 +352,21 @@ namespace SimpleTranslation
                     return;
                 }
 
-                if (!_translate || string.IsNullOrEmpty(_nameTranslation) ||
-                    _buttonRoot == null || _dialog == null ||
+                if (!_translate || _buttonRoot == null || _dialog == null ||
                     _dialog.gameObject == null ||
                     !_dialog.gameObject.activeInHierarchy)
                 {
                     return;
                 }
 
+                // ListControl repaints the row texts in Update, so the name
+                // translations have to be written again here (LateUpdate), every
+                // frame, before rendering. Writing only once when a result
+                // arrived left every row showing the original name until the
+                // list happened to rebuild.
                 EnsureNameShown();
+                RepaintRowNames();
+                RepaintNames();
             }
             catch (Exception ex)
             {
@@ -518,6 +539,8 @@ namespace SimpleTranslation
             PrefetchInFlight.Clear();
             PrefetchNameInFlight.Clear();
             TranslatedNames.Clear();
+            RowNames.Clear();
+            _listTmpCache = null;
             _nextTitleRescan = 0f;
         }
 
@@ -918,7 +941,7 @@ namespace SimpleTranslation
 
             if (_nameText == null)
             {
-                LogMissingName();
+                LogMissingName(_nameOriginal);
                 return;
             }
 
@@ -931,7 +954,7 @@ namespace SimpleTranslation
                 _nameText = FindNameText(_nameOriginal);
                 if (_nameText == null)
                 {
-                    LogMissingName();
+                    LogMissingName(_nameOriginal);
                     return;
                 }
             }
@@ -1396,6 +1419,7 @@ namespace SimpleTranslation
                 return;
             }
 
+            var painted = 0;
             for (var i = 0; i < all.Length; i++)
             {
                 var tmp = all[i];
@@ -1414,6 +1438,12 @@ namespace SimpleTranslation
                     continue;
                 }
 
+                // Remember the name -> translation pair so RestoreAllNames can
+                // find the original again when translation is switched off;
+                // otherwise the rows keep the translated text until the list
+                // is refreshed.
+                TranslatedNames[text] = translated;
+
                 var textWidget = tmp.GetComponent<TextWidget>();
                 if (textWidget != null)
                 {
@@ -1423,13 +1453,127 @@ namespace SimpleTranslation
                 {
                     tmp.text = translated;
                 }
+
+                painted++;
+            }
+
+            if (Time.unscaledTime >= _nextRepaintLog)
+            {
+                _nextRepaintLog = Time.unscaledTime + 3f;
+                SimpleTranslationPlugin.DebugLog(
+                    "server description: repaint names scanned=" + all.Length
+                    + " painted=" + painted);
+            }
+        }
+
+        /// <summary>
+        /// Re-applies the cached translation to every row recorded by the
+        /// CreateListItem hook. This is the path that survives UpdateView
+        /// repainting the rows (the visible text may not even match the cache
+        /// key any more, e.g. already translated or carrying a prefix).
+        /// </summary>
+        private static void RepaintRowNames()
+        {
+            if (!_translate || RowNames.Count == 0)
+            {
+                return;
+            }
+
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null)
+            {
+                return;
+            }
+
+            foreach (var pair in RowNames)
+            {
+                var widget = pair.Key;
+                if (widget == null || widget.Rect == null ||
+                    !widget.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                if (translations.TryGet(pair.Value, out var translated) &&
+                    !string.IsNullOrWhiteSpace(translated))
+                {
+                    ApplyNameToWidget(widget, pair.Value, translated);
+                }
+            }
+        }
+
+        /// <summary>Writes the game's original name back into one recorded row.</summary>
+        private static void RestoreNameInWidget(Widget widget, string name)
+        {
+            if (widget == null || widget.Rect == null ||
+                !widget.gameObject.activeInHierarchy)
+            {
+                return;
+            }
+
+            try
+            {
+                var all = widget.Rect.GetComponentsInChildren<TMP_Text>(true);
+                for (var i = 0; i < all.Length; i++)
+                {
+                    var tmp = all[i];
+                    if (tmp == null || !tmp.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    var text = tmp.text;
+                    if (string.IsNullOrEmpty(text) ||
+                        string.Equals(text, name, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var translations = SimpleTranslationPlugin.Translations;
+                    if (translations == null ||
+                        !translations.TryGet(name, out var translated) ||
+                        !string.Equals(text, translated, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var textWidget = tmp.GetComponent<TextWidget>();
+                    if (textWidget != null)
+                    {
+                        textWidget.Text = name;
+                    }
+                    else
+                    {
+                        tmp.text = name;
+                    }
+
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: restoring row name failed: " + ex);
             }
         }
 
         /// <summary>Turns every painted name back into its original text.</summary>
         private static void RestoreAllNames()
         {
-            if (_dialog == null || TranslatedNames.Count == 0)
+            if (_dialog == null)
+            {
+                return;
+            }
+
+            // Rows recorded by the CreateListItem hook know their own original
+            // name, so restore them even when the visible text no longer
+            // matches a cache key (e.g. it already shows the translation).
+            foreach (var pair in RowNames)
+            {
+                RestoreNameInWidget(pair.Key, pair.Value);
+            }
+
+            if (TranslatedNames.Count == 0)
             {
                 return;
             }
@@ -1484,9 +1628,17 @@ namespace SimpleTranslation
 
         private static TMP_Text[] ListTexts()
         {
+            if (_listTmpCache != null && Time.unscaledTime < _nextListTmpScan)
+            {
+                return _listTmpCache;
+            }
+
+            _nextListTmpScan = Time.unscaledTime + 0.5f;
+
             var list = ListControlField?.GetValue(_dialog);
             if (list == null)
             {
+                _listTmpCache = null;
                 return null;
             }
 
@@ -1494,12 +1646,14 @@ namespace SimpleTranslation
             {
                 var rect = list.GetType().GetProperty("Rect")?.GetValue(list)
                            as RectTransform;
-                return rect != null
+                _listTmpCache = rect != null
                     ? rect.GetComponentsInChildren<TMP_Text>(true)
                     : null;
+                return _listTmpCache;
             }
             catch
             {
+                _listTmpCache = null;
                 return null;
             }
         }
@@ -1549,6 +1703,10 @@ namespace SimpleTranslation
                 {
                     return;
                 }
+
+                // Remember which original name this row widget shows. Rows are
+                // pooled and recycled, so this is refreshed on every rebuild.
+                RowNames[widget] = name;
 
                 if (string.Equals(name, _nameOriginal, StringComparison.Ordinal))
                 {
@@ -1633,9 +1791,22 @@ namespace SimpleTranslation
                     }
 
                     var text = tmp.text;
-                    if (string.IsNullOrEmpty(text) ||
-                        (!string.Equals(text, name, StringComparison.Ordinal) &&
-                         text.IndexOf(name, StringComparison.Ordinal) < 0))
+                    if (string.IsNullOrEmpty(text))
+                    {
+                        continue;
+                    }
+
+                    // Already showing our translation. RepaintRowNames runs
+                    // every frame, so finding the translated text is success,
+                    // not a missing row.
+                    if (string.Equals(text, translation, StringComparison.Ordinal))
+                    {
+                        _nameText = tmp;
+                        return true;
+                    }
+
+                    if (!string.Equals(text, name, StringComparison.Ordinal) &&
+                        text.IndexOf(name, StringComparison.Ordinal) < 0)
                     {
                         continue;
                     }
@@ -1654,7 +1825,7 @@ namespace SimpleTranslation
                     return true;
                 }
 
-                LogMissingName();
+                LogMissingName(name);
                 return false;
             }
             catch (Exception ex)
@@ -1683,9 +1854,10 @@ namespace SimpleTranslation
             _hookedList = null;
             _originalCreateListItem = null;
             _nameRowWidget = null;
+            RowNames.Clear();
         }
 
-        private static void LogMissingName()
+        private static void LogMissingName(string name)
         {
             if (Time.unscaledTime < _nextNameDiag)
             {
@@ -1694,7 +1866,7 @@ namespace SimpleTranslation
 
             _nextNameDiag = Time.unscaledTime + 2f;
             SimpleTranslationPlugin.DebugLog(
-                "server description: name row not found for '" + _nameOriginal + "'");
+                "server description: name row not found for '" + name + "'");
         }
 
         private static void WriteNameText(string text)
@@ -1948,7 +2120,7 @@ namespace SimpleTranslation
         {
             try
             {
-                if (!_translate || string.IsNullOrEmpty(_nameTranslation) || _dialog == null)
+                if (!_translate || _dialog == null)
                 {
                     return;
                 }
@@ -1959,7 +2131,12 @@ namespace SimpleTranslation
                     return;
                 }
 
+                // UpdateView resets every row text (and may re-run
+                // CreateListItem). Re-apply the names immediately so the frame
+                // that repaints the list never shows the original names.
                 EnsureNameShown();
+                RepaintRowNames();
+                RepaintNames();
             }
             catch
             {

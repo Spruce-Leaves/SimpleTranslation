@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.5.2**，构建 `82727acc`（235,008 字节）。
-> HANDOFF 最后修订：2026-12（0.5.2：名称按缓存直写；载具说明翻译）。
+> 最新：版本 **0.5.3**，构建 `c85424a4`（237,056 字节）。
+> HANDOFF 最后修订：2026-12（0.5.3：名称每帧重写；载具说明切回原文；按钮等距）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -205,9 +205,12 @@ SimpleTranslation/
     `UpdateSelectedStatus` 先清空再拼接；`SyncText` 以 `RichText` 为“原文身份”（我们写 Text
     不影响它），切换/迟到结果都按它判断；Postfix 恢复译文。0.3.4 曾用可见文本判断导致串服。
 16. **服务器名称**：`CreateListItem` 委托是 `Action<Widget, ListItem<T>>`，**第二参数是池包装**
-    （`.ListItem` 才是 LobbyData），0.4.3 前按 `Name` 反射永远拿不到名称；`UpdateView` **不会**
-    为已存在行重跑 `CreateListItem`，所以 0.5.2 用 `RepaintNames()` 直接遍历列表 TMP 按缓存
-    写译名；选中行 class 是 `list-item-selected`（不是 IsSelected）。
+    （`.ListItem` 才是 LobbyData），0.4.3 前按 `Name` 反射永远拿不到名称；选中行 class 是
+    `list-item-selected`（不是 IsSelected）。`UpdateView` 每次重绘会**重设行文本**（可能重跑
+    `CreateListItem`），所以只在结果到达时写一次会被下一帧覆盖，必须每帧重写：0.5.3 起
+    `LateTick` 与 `UpdateView` Postfix 每帧调用 `RepaintRowNames()`（`HookCreateListItem`
+    记录的 `Widget → 原始名称` 表，行复用即覆盖）和 `RepaintNames()`（按列表 TMP 当前文本查缓存
+    兜底，并登记 `TranslatedNames` 供关闭时反查）。只写一次时“点刷新才变”就是这个原因。
 17. **预翻译全部（0.5.0）**：`ListControl.Items` 收集所有 Name + 按 `UpdateSelectedStatus`
     格式重建的完整简介（`ServerVersion` 是 `System.Version`，`Settings` 是
     `Dictionary<string,string>`），名称优先 0.08s/个入队；`PrefetchInFlight` 与选中请求的
@@ -216,15 +219,18 @@ SimpleTranslation/
     译文显示时点输入框再点别处会把译文写回 Steam Lobby → `OnServerDescriptionChanged` Prefix
     在“当前内容 == 我们的译文”时跳过；`UpdateFromSteamLobbyData` 重写后 Postfix 恢复。
 19. **载具说明**：`CraftInstructionsScript`（XML `CraftInstructionsDialog`）的
-    `_instructionsText`（TextWidget）与 `_showOnStart`（Widget，35×35）；按钮挂 dialog 根、
-    每帧 `TransformPoint(-43,0)` 到勾选左侧；说明被游戏重写时 `SyncText` 恢复。
+    `_instructionsText`（TextWidget）与 `_showOnStart`（Widget，35×35）；按钮挂 dialog 根，
+    与关闭按钮（XML 无 id，`class="btn btn-danger"`，取最右）等距放到勾选左侧
+    （`HasClass` 找不到时回退 45）；说明被游戏重写时 `SyncText` 恢复。`SyncText` 必须用
+    `_written`（本插件最后写入的文本）判断“是否我们自己写的”：只比 `_original` 会把译文
+    误认成新原文，切回原文时不生效（0.5.3 修）。
 20. **反向翻译失效**：聊天栏场景重建后 `ChatUi._script` 可能指向旧实例 → `ReadInput()` 空 →
     按键静默 return；`ChatUi.EnsureAlive()`（0.5s）重装。Rewired action 可能丢失 → 自定义
     绑定键失效，`ReverseHotkey` 物理兜底；语言面板位置 clamp。
 
 ---
 
-## 6. 待实机验证（0.5.2，精简）
+## 6. 待实机验证（0.5.3，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -237,7 +243,8 @@ SimpleTranslation/
    自动/陆续变译文（不刷新列表）、简介缓存命中即时显示、环只跟选中、失败红环+浮窗；
    从长简介切到默认简介不串、关翻译全部回原文。
 5. 飞行中服务器设置页：Server Name 后按钮、名称/简介切换、译文不被保存成服务器简介。
-6. 载具说明：Craft Instructions 面板勾选左侧 35×35 按钮、译文切换、换载具/重开面板正常。
+6. 载具说明：Craft Instructions 面板勾选左侧 35×35 按钮、与关闭按钮等距、译文↔原文
+    点击即时切换（不用关面板）、换载具/重开面板正常。
 7. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
 
 ---
@@ -276,19 +283,20 @@ SimpleTranslation/
 | `0.4.4` / `7453b1ce` | 安装包装后主动 `SyncName`+`UpdateView`；环固定线宽（62/10、42/6） |
 | `0.5.0` / `0b2940cd` | 预翻译全部服务器名称/简介；环只跟选中 |
 | `0.5.1` / `b6f3480b` | 开启/名称结果时主动 `RepaintList`（后证实 `UpdateView` 不重跑已存在行） |
-| `0.5.2` / `82727acc` | `RepaintNames` 直写列表译名；载具说明翻译（最新） |
+| `0.5.2` / `82727acc` | `RepaintNames` 直写列表译名；载具说明翻译 |
+| `0.5.3` / `c85424a4` | 名称每帧重写（`RowNames` + `LateTick`/`UpdateView` Postfix）；载具说明切回原文；按钮与关闭按钮等距（最新） |
 
-最新：`build/SimpleTranslation.dll`，235,008 字节，
-SHA256 `82727acc9472dd4d16939d11ce0428fbfe2ce526480992417d29d6a7f0c88207`。
+最新：`build/SimpleTranslation.dll`，237,056 字节，
+SHA256 `c85424a48170498fc5937020100c2b43167ce84a7801da8f28b6e7e5036c1254`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.5.2（重点：名称是否真的无需刷新即更新；载具说明按钮位置/大小）。
-2. 若名称仍不更新：抓日志 `server description name:`（是否请求）与
-   `hooked ListControl.CreateListItem`（包装是否装上）；`RepaintNames` 已绕过 `UpdateView`，
-   剩余可能是个别行文本带富文本/前后缀。
+1. 按第 6 节实机验证 0.5.3（重点：名称开关即时更新、载具说明译文↔原文、按钮与关闭等距）。
+2. 若名称仍不更新：看新日志 `server description: repaint names scanned=N painted=M`
+   （N=0 表示 `ListControl.Rect` 下没扫到行）与 `craft instructions: close button lookup failed`；
+   `RepaintRowNames` 依赖 `hooked ListControl.CreateListItem`，没装上则只剩 `RepaintNames`。
 3. 若预翻译简介命中率低：对比日志里 `enqueue 'Game Version…'` 与点选时实际 `RichText` 的
    换行/Settings 顺序差异，修正 `BuildLobbyDescription`。
 4. 稳定后更新 README 验证清单；更新本文件版本与 SHA。

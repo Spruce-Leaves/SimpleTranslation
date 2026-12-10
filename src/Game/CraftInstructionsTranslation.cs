@@ -45,18 +45,23 @@ namespace SimpleTranslation
         private static TMP_Text _text;
         private static RectTransform _autoRect;
 
+        private static RectTransform _closeRect;
         private static RectTransform _buttonRoot;
         private static Image _buttonIcon;
         private static Canvas _canvas;
 
         private static float _nextScan;
         private static float _nextSync;
+        private static float _nextCloseScan;
         private static float _errorUntil;
 
         private static bool _translate;
         private static string _original;
         private static string _translation;
         private static string _pending;
+
+        /// <summary>Last text this plugin wrote into the instructions widget.</summary>
+        private static string _written;
 
         public static void Tick()
         {
@@ -155,6 +160,7 @@ namespace SimpleTranslation
             _textWidget = null;
             _text = null;
             _autoRect = null;
+            _closeRect = null;
             _buttonRoot = null;
             _buttonIcon = null;
             _canvas = null;
@@ -211,6 +217,7 @@ namespace SimpleTranslation
 
                 _text = _textWidget.TextMeshPro;
                 _autoRect = autoWidget.Rect;
+                _closeRect = FindCloseButton();
                 return _text != null && _autoRect != null;
             }
             catch (Exception ex)
@@ -218,6 +225,54 @@ namespace SimpleTranslation
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "craft instructions: widget lookup failed: " + ex);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// The dialog's close button is the right-most "btn btn-danger" widget
+        /// in the panel (it has no id in the XML). Its distance to the
+        /// auto-open check button is the spacing the translate button reuses.
+        /// </summary>
+        private static RectTransform FindCloseButton()
+        {
+            if (_script == null || _script.gameObject == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var widgets = _script.GetComponentsInChildren<Widget>(true);
+                RectTransform best = null;
+                for (var i = 0; i < widgets.Length; i++)
+                {
+                    var widget = widgets[i];
+                    if (widget == null || widget.Rect == null ||
+                        !widget.gameObject.activeInHierarchy ||
+                        !widget.HasClass("btn-danger"))
+                    {
+                        continue;
+                    }
+
+                    var rect = widget.Rect;
+                    if (rect == _autoRect || rect == _buttonRoot)
+                    {
+                        continue;
+                    }
+
+                    if (best == null || rect.position.x > best.position.x)
+                    {
+                        best = rect;
+                    }
+                }
+
+                return best;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "craft instructions: close button lookup failed: " + ex);
+                return null;
             }
         }
 
@@ -248,6 +303,7 @@ namespace SimpleTranslation
                 if (_textWidget != null)
                 {
                     _textWidget.Text = text;
+                    _written = text;
                 }
             }
             catch (Exception ex)
@@ -265,6 +321,17 @@ namespace SimpleTranslation
             if (string.IsNullOrEmpty(text))
             {
                 HideButton();
+                return;
+            }
+
+            // The visible text is what we wrote ourselves (either the game's
+            // original restored by us, or our translation); the game did not
+            // replace it with a new original. Without this check, toggling the
+            // translation off treated the translation as the new original, so
+            // the panel kept showing it until it was closed and reopened.
+            if (!string.IsNullOrEmpty(_written) &&
+                string.Equals(text, _written, StringComparison.Ordinal))
+            {
                 return;
             }
 
@@ -429,10 +496,30 @@ namespace SimpleTranslation
                 _buttonRoot.gameObject.SetActive(true);
             }
 
-            // Same size as the auto-open check button, placed to its left.
-            var world = _autoRect.TransformPoint(
-                new Vector3(-(ButtonSize + 8f), 0f, 0f));
-            _buttonRoot.position = world;
+            if (_closeRect == null && Time.unscaledTime >= _nextCloseScan)
+            {
+                _nextCloseScan = Time.unscaledTime + 0.5f;
+                _closeRect = FindCloseButton();
+            }
+
+            // Same size as the auto-open check button, placed to its left at
+            // exactly the same center distance the close button has from it.
+            var autoCenter = _autoRect.TransformPoint(_autoRect.rect.center);
+            var gap = ButtonSize + 10f;
+            if (_closeRect != null && _closeRect.gameObject != null &&
+                _closeRect.gameObject.activeInHierarchy)
+            {
+                var closeCenter = _closeRect.TransformPoint(_closeRect.rect.center);
+                var dx = Mathf.Abs(closeCenter.x - autoCenter.x);
+                var dy = Mathf.Abs(closeCenter.y - autoCenter.y);
+                if (dx > 1f && dy < 10f)
+                {
+                    gap = dx;
+                }
+            }
+
+            _buttonRoot.position = new Vector3(
+                autoCenter.x - gap, autoCenter.y, autoCenter.z);
             if (_buttonRoot.GetSiblingIndex() != _buttonRoot.parent.childCount - 1)
             {
                 _buttonRoot.SetAsLastSibling();
@@ -518,10 +605,12 @@ namespace SimpleTranslation
             _textWidget = null;
             _text = null;
             _autoRect = null;
+            _closeRect = null;
             _translate = false;
             _original = null;
             _translation = null;
             _pending = null;
+            _written = null;
         }
     }
 }
