@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.4.1**，构建 `5bd6aa62`（222,720 字节）。
-> HANDOFF 最后修订：2026-12（0.4.1：翻译按钮加载环/失败红环浮窗/灰白状态）。
+> 最新：版本 **0.4.2**，构建 `478e1b53`（223,232 字节）。
+> HANDOFF 最后修订：2026-12（0.4.2：名称翻译加 LateUpdate 兜底/匹配放宽）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -421,6 +421,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     就被覆盖。0.4.0 patch `ListControl<LobbyData>.UpdateView` Postfix，重绘后再写译文；选中
     行判断同时用 `Widget.IsSelected` 和 class `list-item-selected`
     （`UpdateSelectedStateOfPooledListItemWidget` 设置的是 class，不是 IsSelected）。
+    0.4.2 再加兜底：`Plugin.LateUpdate` → `ServerDescriptionTranslation.LateTick()`，
+    在 `ListControl.Update` 之后重写名称（Unity 的 LateUpdate 顺序保证）；名称匹配从精确
+    改为“精确或包含”，找不到行时每 2s 输出一次 `name row not found for '…'`（Debug）。
 33. **翻译按钮加载环/失败浮窗（0.4.1）**：复用反向翻译的 `StatusSpinner` + 环 sprite
     （`ChatStatusOverlay.RingSprite/TailRingSprite` 改为 internal）新建 `TranslationRing`：
     环挂按钮下、直径 = 图标 + 12（服务器浏览器 40+12=52，设置页 20+12=32）；翻译中显示
@@ -484,7 +487,7 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 21. 相似前缀消息（0.3.9）：先发 `ok server closing thanks for coming` 并翻译，再发
     `ok`、`yes` 等短消息，短消息应得到自己的译文（或重新请求），不能显示旧长消息的译文；
     聊天栏、服务器详情、设置页都不应出现“前缀串译文”。
-22. 服务器名称/默认简介（0.4.0）：点标题按钮后选中行的名称应变译文（用英文长名验证），
+22. 服务器名称/默认简介（0.4.0/0.4.2）：点标题按钮后选中行的名称应变译文（用英文长名验证），
     滚动/刷新列表后仍保持；从简介很多的服务器切到只有 `Game Version/PeacefulMode` 的
     服务器，必须显示当前服务器的新译文（不能沿用上一台），再切回原服务器也正常。
 23. 翻译按钮（0.4.1）：服务器浏览器图标直径 40px、环 52px；设置页图标 20px、环 32px；
@@ -557,10 +560,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.3.8` / `79d24676` | 服务器浏览器**名称**翻译（与简介共用按钮）；飞行中「服务器设置」页名称/简介翻译（按钮在 Server Name 后）；反向翻译失效兜底（`ReverseHotkey` 物理键、聊天栏重建 `EnsureAlive`、语言菜单 clamp）；图标逻辑抽到 `TranslationIcon` |
 | `0.3.9` / `a9095650` | 修聊天短消息复用旧译文：删除 `TranslationCache.TryGet` 的前缀匹配，只做精确 key 查找（`ok` 不再命中 `ok server closing …` 的旧译文） |
 | `0.4.0` / `e0214c79` | 修服务器名称翻译被列表重绘覆盖（patch `ListControl.UpdateView` Postfix，选中行用 `list-item-selected` class）；切换服务器时按 `SelectedItem.Name` 清空旧简介译文；含 0.3.9 的缓存前缀修复 |
-| `0.4.1` / `5bd6aa62` | 服务器浏览器按钮图标 40px；两个翻译按钮外套反向翻译同款加载环（图标+12），翻译中旋转、成功清除、失败红环 + 错误浮窗；不翻译图标灰、翻译白（最新） |
+| `0.4.1` / `5bd6aa62` | 服务器浏览器按钮图标 40px；两个翻译按钮外套反向翻译同款加载环（图标+12），翻译中旋转、成功清除、失败红环 + 错误浮窗；不翻译图标灰、翻译白 |
+| `0.4.2` / `478e1b53` | 服务器名称翻译在 `LateUpdate` 兜底重写（保证在 `ListControl.UpdateView` 之后）、名称匹配放宽为包含关系；找不到行时 Debug 输出 `name row not found`（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，222,720 字节，
-SHA256 `5bd6aa62a5f0e5ebdd6ddc955a80d0d36434fefaa3e1e5fb1114160154de46d1`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，223,232 字节，
+SHA256 `478e1b5391e6eb112c9053459dc56f766e440baa1279b26ba45ae1bc2fefd32c`。
 
 ---
 

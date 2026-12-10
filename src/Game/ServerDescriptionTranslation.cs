@@ -71,6 +71,7 @@ namespace SimpleTranslation
         private static float _nextTextSync;
         private static float _nextTitleRescan;
         private static float _errorUntil;
+        private static float _nextNameDiag;
 
         /// <summary>Button state: false = original description, true = translation.</summary>
         private static bool _translate;
@@ -246,6 +247,41 @@ namespace SimpleTranslation
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Runs in LateUpdate, after ListControl.UpdateView has repainted the
+        /// visible rows (it calls CreateListItem for every row and resets the
+        /// server name to the original text). Writing the translation here
+        /// makes it the text that is actually rendered this frame.
+        /// </summary>
+        public static void LateTick()
+        {
+            try
+            {
+                var settings = SimpleTranslationPlugin.Settings;
+                if (settings == null ||
+                    !settings.OtherTranslationEnabled.Value ||
+                    !settings.ServerDescriptionTranslation.Value)
+                {
+                    return;
+                }
+
+                if (!_translate || string.IsNullOrEmpty(_nameTranslation) ||
+                    _buttonRoot == null || _dialog == null ||
+                    _dialog.gameObject == null ||
+                    !_dialog.gameObject.activeInHierarchy)
+                {
+                    return;
+                }
+
+                EnsureNameShown();
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: late name sync failed: " + ex);
+            }
         }
 
         public static void Tick()
@@ -753,6 +789,7 @@ namespace SimpleTranslation
 
             if (_nameText == null)
             {
+                LogMissingName();
                 return;
             }
 
@@ -765,6 +802,7 @@ namespace SimpleTranslation
                 _nameText = FindNameText(_nameOriginal);
                 if (_nameText == null)
                 {
+                    LogMissingName();
                     return;
                 }
             }
@@ -893,7 +931,9 @@ namespace SimpleTranslation
 
                     var text = tmp.text;
                     var matchesOriginal = string.Equals(
-                        text, name, StringComparison.Ordinal);
+                                               text, name, StringComparison.Ordinal) ||
+                                           (!string.IsNullOrEmpty(text) &&
+                                            text.IndexOf(name, StringComparison.Ordinal) >= 0);
                     var matchesTranslation = !string.IsNullOrEmpty(_nameTranslation) &&
                                              string.Equals(
                                                  text, _nameTranslation, StringComparison.Ordinal);
@@ -943,6 +983,18 @@ namespace SimpleTranslation
             }
 
             return false;
+        }
+
+        private static void LogMissingName()
+        {
+            if (Time.unscaledTime < _nextNameDiag)
+            {
+                return;
+            }
+
+            _nextNameDiag = Time.unscaledTime + 2f;
+            SimpleTranslationPlugin.DebugLog(
+                "server description: name row not found for '" + _nameOriginal + "'");
         }
 
         private static void WriteNameText(string text)
