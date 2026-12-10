@@ -77,6 +77,23 @@ namespace SimpleTranslation
         private static float _errorUntil;
         private static float _nextNameDiag;
 
+        private sealed class PrefetchItem
+        {
+            public string Text;
+            public bool IsName;
+        }
+
+        private static readonly List<PrefetchItem> PrefetchPending =
+            new List<PrefetchItem>();
+        private static readonly HashSet<string> PrefetchSeen =
+            new HashSet<string>(StringComparer.Ordinal);
+        private static readonly HashSet<string> PrefetchInFlight =
+            new HashSet<string>(StringComparer.Ordinal);
+        private static readonly HashSet<string> PrefetchNameInFlight =
+            new HashSet<string>(StringComparer.Ordinal);
+        private static float _nextPrefetchScan;
+        private static float _nextPrefetchEnqueue;
+
         /// <summary>Button state: false = original description, true = translation.</summary>
         private static bool _translate;
 
@@ -168,6 +185,43 @@ namespace SimpleTranslation
                                     result.Original, _pendingOriginal, StringComparison.Ordinal);
             if (!isName && !isDescription)
             {
+                if (PrefetchInFlight.Remove(result.Original))
+                {
+                    var wasName = PrefetchNameInFlight.Remove(result.Original);
+                    if (result.IsFailure)
+                    {
+                        SimpleTranslationPlugin.DebugLog(
+                            "server description: prefetch failed: " + result.Error);
+                        return true;
+                    }
+
+                    if (string.Equals(result.Original, _original, StringComparison.Ordinal))
+                    {
+                        _translation = result.Translation;
+                        if (_translate)
+                        {
+                            SetText(_translation);
+                            TranslationRing.Hide(_buttonRoot);
+                        }
+                    }
+                    else if (string.Equals(
+                                 result.Original, _nameOriginal, StringComparison.Ordinal))
+                    {
+                        _nameTranslation = result.Translation;
+                        if (_translate)
+                        {
+                            EnsureNameShown();
+                            TranslationRing.Hide(_buttonRoot);
+                        }
+                    }
+                    else if (wasName)
+                    {
+                        RepaintList();
+                    }
+
+                    return true;
+                }
+
                 // Late result for a server that is no longer selected: consume
                 // it without applying, so it does not leak into the chat path.
                 var index = Abandoned.IndexOf(result.Original);
@@ -178,6 +232,9 @@ namespace SimpleTranslation
 
                 return index >= 0;
             }
+
+            PrefetchInFlight.Remove(result.Original);
+            PrefetchNameInFlight.Remove(result.Original);
 
             if (isName)
             {
@@ -315,6 +372,7 @@ namespace SimpleTranslation
                 }
 
                 EnsureListHook();
+                PrefetchTick();
 
                 if (Time.unscaledTime >= _nextTextSync)
                 {
@@ -446,6 +504,10 @@ namespace SimpleTranslation
             _nameOriginal = null;
             _nameTranslation = null;
             _pendingName = null;
+            PrefetchPending.Clear();
+            PrefetchSeen.Clear();
+            PrefetchInFlight.Clear();
+            PrefetchNameInFlight.Clear();
             _nextTitleRescan = 0f;
         }
 
@@ -597,37 +659,49 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (string.Equals(original, _original, StringComparison.Ordinal))
+            var translations = SimpleTranslationPlugin.Translations;
+
+            if (!string.Equals(original, _original, StringComparison.Ordinal))
             {
-                // Same server (or the game repainted the same description).
-                // Make sure the translation, when enabled, is what is shown.
-                if (_translate && !string.IsNullOrEmpty(_translation) &&
-                    ReadText() != _translation)
+                _original = original;
+                _translation = null;
+                if (!string.IsNullOrEmpty(_pendingOriginal))
                 {
-                    SetText(_translation);
+                    Abandoned.Add(_pendingOriginal);
+                    if (Abandoned.Count > 16)
+                    {
+                        Abandoned.RemoveAt(0);
+                    }
+
+                    _pendingOriginal = null;
                 }
 
-                return;
-            }
-
-            // A new description: another server was selected, or the game
-            // replaced the text. Reset the per-server translation state.
-            _original = original;
-            _translation = null;
-            if (!string.IsNullOrEmpty(_pendingOriginal))
-            {
-                Abandoned.Add(_pendingOriginal);
-                if (Abandoned.Count > 16)
+                // The description is already translated by the background
+                // prefetch when the player switches servers, so show it at
+                // once instead of starting another request.
+                if (_translate && translations != null &&
+                    translations.TryGet(original, out var cached) &&
+                    !string.IsNullOrWhiteSpace(cached))
                 {
-                    Abandoned.RemoveAt(0);
+                    _translation = cached;
                 }
-
-                _pendingOriginal = null;
+                else if (_translate)
+                {
+                    StartTranslate();
+                }
+            }
+            else if (_translate && string.IsNullOrEmpty(_translation) &&
+                     translations != null &&
+                     translations.TryGet(original, out var cached) &&
+                     !string.IsNullOrWhiteSpace(cached))
+            {
+                _translation = cached;
             }
 
-            if (_translate)
+            if (_translate && !string.IsNullOrEmpty(_translation) &&
+                ReadText() != _translation)
             {
-                StartTranslate();
+                SetText(_translation);
             }
         }
 
@@ -709,6 +783,7 @@ namespace SimpleTranslation
             _translate = false;
             TranslationRing.Hide(_buttonRoot);
             RestoreName();
+            RepaintList();
 
             if (_descriptionText == null || string.IsNullOrEmpty(_original))
             {
@@ -751,7 +826,17 @@ namespace SimpleTranslation
 
                 if (_translate)
                 {
-                    StartName();
+                    var translations = SimpleTranslationPlugin.Translations;
+                    if (translations != null &&
+                        translations.TryGet(name, out var cached) &&
+                        !string.IsNullOrWhiteSpace(cached))
+                    {
+                        _nameTranslation = cached;
+                    }
+                    else
+                    {
+                        StartName();
+                    }
                 }
             }
 
@@ -786,13 +871,26 @@ namespace SimpleTranslation
 
         private static void EnsureNameShown()
         {
-            if (!_translate || string.IsNullOrEmpty(_nameTranslation))
+            if (!_translate)
             {
                 return;
             }
 
+            if (string.IsNullOrEmpty(_nameTranslation))
+            {
+                var prefetched = SimpleTranslationPlugin.Translations;
+                if (prefetched == null ||
+                    !prefetched.TryGet(_nameOriginal, out var cached) ||
+                    string.IsNullOrWhiteSpace(cached))
+                {
+                    return;
+                }
+
+                _nameTranslation = cached;
+            }
+
             if (_nameRowWidget != null && _nameRowWidget.Rect != null &&
-                ApplyNameToWidget(_nameRowWidget, _nameOriginal))
+                ApplyNameToWidget(_nameRowWidget, _nameOriginal, _nameTranslation))
             {
                 return;
             }
@@ -1001,6 +1099,183 @@ namespace SimpleTranslation
             return false;
         }
 
+        // ------------------------------------------------------------ prefetch
+
+        /// <summary>
+        /// While translation is enabled, translate every server in the list in
+        /// the background: names first (they are short and show on every row),
+        /// then the full description text. The spinner ring is not touched here;
+        /// only a request for the currently selected server shows it.
+        /// </summary>
+        private static void PrefetchTick()
+        {
+            if (!_translate || _dialog == null)
+            {
+                return;
+            }
+
+            if (Time.unscaledTime >= _nextPrefetchScan)
+            {
+                _nextPrefetchScan = Time.unscaledTime + 0.5f;
+                CollectPrefetch();
+            }
+
+            if (Time.unscaledTime >= _nextPrefetchEnqueue)
+            {
+                _nextPrefetchEnqueue = Time.unscaledTime + 0.08f;
+                DequeuePrefetch();
+            }
+        }
+
+        private static void CollectPrefetch()
+        {
+            var items = ReadLobbyItems();
+            if (items == null)
+            {
+                return;
+            }
+
+            foreach (var lobby in items)
+            {
+                var name = GetItemName(lobby);
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    QueuePrefetch(name, true);
+                }
+
+                var description = BuildLobbyDescription(lobby);
+                if (!string.IsNullOrWhiteSpace(description))
+                {
+                    QueuePrefetch(description, false);
+                }
+            }
+        }
+
+        private static void QueuePrefetch(string text, bool isName)
+        {
+            if (string.IsNullOrWhiteSpace(text) || PrefetchSeen.Contains(text) ||
+                PrefetchInFlight.Contains(text))
+            {
+                return;
+            }
+
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null)
+            {
+                return;
+            }
+
+            if (translations.TryGet(text, out _))
+            {
+                PrefetchSeen.Add(text);
+                return;
+            }
+
+            PrefetchSeen.Add(text);
+            PrefetchPending.Add(new PrefetchItem { Text = text, IsName = isName });
+        }
+
+        private static void DequeuePrefetch()
+        {
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null)
+            {
+                return;
+            }
+
+            while (PrefetchPending.Count > 0)
+            {
+                var item = PrefetchPending[0];
+                PrefetchPending.RemoveAt(0);
+                if (string.IsNullOrEmpty(item.Text) ||
+                    PrefetchInFlight.Contains(item.Text) ||
+                    translations.TryGet(item.Text, out _))
+                {
+                    continue;
+                }
+
+                if (translations.Enqueue(item.Text))
+                {
+                    PrefetchInFlight.Add(item.Text);
+                    if (item.IsName)
+                    {
+                        PrefetchNameInFlight.Add(item.Text);
+                    }
+                }
+
+                return;
+            }
+        }
+
+        private static System.Collections.IEnumerable ReadLobbyItems()
+        {
+            var list = ListControlField?.GetValue(_dialog);
+            if (list == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return list.GetType().GetProperty("Items")?.GetValue(list)
+                       as System.Collections.IEnumerable;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Rebuilds the text UpdateSelectedStatus writes into the description
+        /// widget, so the prefetched translation hits the same cache key:
+        /// "Game Version: x\n" + key: value lines + "\n" + description.
+        /// </summary>
+        private static string BuildLobbyDescription(object lobby)
+        {
+            if (lobby == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var type = lobby.GetType();
+                var builder = new System.Text.StringBuilder();
+                var version = type.GetProperty("ServerVersion")?.GetValue(lobby);
+                builder.Append("Game Version: ");
+                builder.Append(version != null ? version.ToString() : string.Empty);
+                builder.Append('\n');
+
+                var settings = type.GetProperty("Settings")?.GetValue(lobby)
+                               as System.Collections.IEnumerable;
+                if (settings != null)
+                {
+                    foreach (var entry in settings)
+                    {
+                        var entryType = entry.GetType();
+                        builder.Append(entryType.GetProperty("Key")?.GetValue(entry));
+                        builder.Append(": ");
+                        builder.Append(entryType.GetProperty("Value")?.GetValue(entry));
+                        builder.Append('\n');
+                    }
+                }
+
+                var description = type.GetProperty("Description")?.GetValue(lobby) as string;
+                if (!string.IsNullOrWhiteSpace(description))
+                {
+                    builder.Append('\n');
+                    builder.Append(description);
+                }
+
+                return builder.ToString();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <summary>
         /// ListControl calls CreateListItem for every row on each repaint and
         /// that delegate is what writes the row's name text. Wrapping it lets
@@ -1122,16 +1397,31 @@ namespace SimpleTranslation
             try
             {
                 var name = GetItemName(item);
-                if (widget == null || string.IsNullOrEmpty(name) ||
-                    !string.Equals(name, _nameOriginal, StringComparison.Ordinal))
+                if (widget == null || string.IsNullOrEmpty(name))
                 {
                     return;
                 }
 
-                _nameRowWidget = widget;
-                if (_translate && !string.IsNullOrEmpty(_nameTranslation))
+                if (string.Equals(name, _nameOriginal, StringComparison.Ordinal))
                 {
-                    ApplyNameToWidget(widget, name);
+                    _nameRowWidget = widget;
+                }
+
+                if (!_translate)
+                {
+                    return;
+                }
+
+                var translations = SimpleTranslationPlugin.Translations;
+                if (translations != null &&
+                    translations.TryGet(name, out var translated) &&
+                    !string.IsNullOrWhiteSpace(translated))
+                {
+                    ApplyNameToWidget(widget, name, translated);
+                }
+                else
+                {
+                    QueuePrefetch(name, true);
                 }
             }
             catch
@@ -1168,10 +1458,11 @@ namespace SimpleTranslation
             }
         }
 
-        private static bool ApplyNameToWidget(Widget widget, string name)
+        private static bool ApplyNameToWidget(
+            Widget widget, string name, string translation)
         {
             if (widget == null || string.IsNullOrEmpty(name) ||
-                string.IsNullOrEmpty(_nameTranslation))
+                string.IsNullOrEmpty(translation))
             {
                 return false;
             }
@@ -1204,11 +1495,11 @@ namespace SimpleTranslation
                     var textWidget = tmp.GetComponent<TextWidget>();
                     if (textWidget != null)
                     {
-                        textWidget.Text = _nameTranslation;
+                        textWidget.Text = translation;
                     }
                     else
                     {
-                        tmp.text = _nameTranslation;
+                        tmp.text = translation;
                     }
 
                     _nameText = tmp;

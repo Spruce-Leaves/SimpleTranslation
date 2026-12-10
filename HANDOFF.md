@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.4.4**，构建 `7453b1ce`（226,304 字节）。
-> HANDOFF 最后修订：2026-12（0.4.4：安装包装后主动重绘列表；环线宽固定）。
+> 最新：版本 **0.5.0**，构建 `0b2940cd`（228,864 字节）。
+> HANDOFF 最后修订：2026-12（0.5.0：启用翻译后预翻译全部服务器名称/简介，环只跟选中）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -188,6 +188,12 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   （TextWidget）+ `_serverDescriptionWidget`（InputWidget），按钮挂在 `Server Name` label
   父级、label 右缘 +6px；`UpdateFromSteamLobbyData` Postfix 恢复译文，
   `OnServerDescriptionChanged` Prefix 在显示译文时跳过保存。
+- **预翻译（0.5.0）**：翻译按钮开启后，`PrefetchTick` 每 0.5s 用 `ListControl.Items` 收集
+  全部服务器的 `Name` 和按 `UpdateSelectedStatus` 格式重建的完整简介文本
+  （`Game Version: x\n` + `Settings` 的 `key: value\n` + `\nDescription`），名称优先、
+  0.08s/个入队；`CreateListItem` 包装对每行名称查缓存并写译文，名称结果到达后
+  `RepaintList()` 刷新所有行；切换服务器时 `SyncText`/`SyncName` 先查缓存，命中即显示，
+  只有缓存未命中才发选中请求并显示加载环。预翻译结果不显示环、失败不关闭翻译状态。
 
 ---
 
@@ -440,10 +446,18 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     0.4.4 线宽问题：0.4.1–0.4.3 直接缩放 64px 环 sprite，直径从 52→62 时线宽也跟着变粗；
     现在按目标直径重新生成纹理，`outer-inner` 固定（服务器 10px、设置页 6px），
     半径变化不再影响线宽。
+34. **预翻译与“只翻译一个服务器”（0.5.0）**：0.4.x 只给当前选中服务器发请求，且
+    `CreateListItem` 包装只对 `_nameOriginal` 那一行写译名，所以列表里只有一个名字会变。
+    0.5.0 改为后台预翻译 `ListControl.Items` 的所有 Name/完整简介，名称缓存用于所有行的
+    `CreateListItem`；简介按 `UpdateSelectedStatus` 的拼接格式重建（`ServerVersion` 是
+    `System.Version`，`Settings` 是 `Dictionary<string,string>`），保证与 `RichText` 同 key。
+    环与选中状态解耦：`_pendingOriginal/_pendingName` 只用于选中请求，预翻译用
+    `PrefetchInFlight/PrefetchNameInFlight`，结果到达只更新缓存/刷新行，不显示环、失败也不
+    关闭翻译；关闭翻译时 `RestoreOriginal` 里 `RepaintList()` 让所有行回到原文。
 
 ---
 
-## 6. 待实机验证（0.4.1）
+## 6. 待实机验证（0.5.0）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -503,6 +517,10 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 23. 翻译按钮（0.4.1）：服务器浏览器图标直径 40px、环 52px；设置页图标 20px、环 32px；
     点击后环旋转、完成消失；断网/错误后端时红环 + 按钮下方浮窗显示错误；不翻译灰、
     翻译白；切换服务器/关闭面板时环和浮窗不残留。
+24. 预翻译（0.5.0）：开启翻译后不做任何切换，列表中多台服务器的名称应陆续变成译文
+    （名称优先，简介随后）；点选任意服务器，简介立即可见译文（缓存命中，不出现加载环）；
+    只有缓存未命中的当前服务器才显示环；某台预翻译失败不影响其它服务器、也不关闭翻译；
+    关闭翻译后列表所有名称恢复原文。
 
 ---
 
@@ -573,10 +591,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.4.1` / `5bd6aa62` | 服务器浏览器按钮图标 40px；两个翻译按钮外套反向翻译同款加载环（图标+12），翻译中旋转、成功清除、失败红环 + 错误浮窗；不翻译图标灰、翻译白 |
 | `0.4.2` / `478e1b53` | 服务器名称翻译在 `LateUpdate` 兜底重写（保证在 `ListControl.UpdateView` 之后）、名称匹配放宽为包含关系；找不到行时 Debug 输出 `name row not found` |
 | `0.4.3` / `1c6eed20` | 改为**包装 `ListControl.CreateListItem`** 在行创建时直接写译名（第二个参数是 `ListItem<T>` 池包装，需取 `.ListItem.Name`），并记住选中行 widget 供结果到达后直写；两个翻译按钮加载环直径再 +10px（服务器 62、设置页 42） |
-| `0.4.4` / `7453b1ce` | 安装 `CreateListItem` 包装后主动 `SyncName()` + `RepaintList()`（`UpdateView`）触发已存在行重绘；选中服务器变化时也重绘；环改为按直径生成纹理，**线宽固定**（服务器 10px、设置页 6px）（最新） |
+| `0.4.4` / `7453b1ce` | 安装 `CreateListItem` 包装后主动 `SyncName()` + `RepaintList()`（`UpdateView`）触发已存在行重绘；选中服务器变化时也重绘；环改为按直径生成纹理，**线宽固定**（服务器 10px、设置页 6px） |
+| `0.5.0` / `0b2940cd` | 启用翻译后**预翻译列表中所有服务器名称与简介**（`ListControl.Items` 收集，名称优先、0.08s/个入队，简介按 `UpdateSelectedStatus` 格式重建完整文本）；列表行对任意名称写缓存译文，结果到达自动 `RepaintList`；切换服务器即时显示缓存译文；**加载环/红环只跟随当前选中服务器**（预翻译不显示环、失败不关闭翻译）（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，226,304 字节，
-SHA256 `7453b1ceb935cc0f730b6a4e58499be5958ead9df00ec5eabab801e0b3971e32`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，228,864 字节，
+SHA256 `0b2940cd1049aa08481511667077f32fbf2d5cddaeb8683677fb9ff5c27f0ce0`。
 
 ---
 

@@ -258,8 +258,8 @@ ResponsePath = "data.translations.0.text"
 - 按钮图标直径 40px，翻译中外面套一圈渐变加载环（直径 62px、线宽不变，与反向翻译按钮同款），
   完成即消失；失败显示同尺寸红环，并在按钮下方浮窗显示错误信息；
 - 不翻译时图标为灰色，翻译开启后变白；
-- 点一下 → 把当前选中服务器的**简介**和**列表中的服务器名称**一起翻译成
-  `General/TargetLanguage` 并替换原文显示；
+- 开启后会在后台**自动翻译列表中所有服务器的名称和简介**（名称优先），不需要逐个切换
+  服务器；切换时直接显示已缓存的译文，只有尚未译好的当前服务器才显示加载环；
 - 再点一下 → 两处都还原原文；
 - 翻译请求复用聊天栏的后端、缓存、超时与代理设置；失败时按钮短暂变红，再点一次重试；
 - 简介/名称/面板未打开或配置关闭时按钮自动隐藏；
@@ -342,7 +342,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.4.4 loaded.
+   SimpleTranslation 0.5.0 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
