@@ -252,8 +252,8 @@ ResponsePath = "data.translations.0.text"
 
 ### 3.11 其他翻译（服务器简介）
 
-服务器浏览器（多人菜单 → 服务器列表）右侧的「服务器简介」面板里，标题 `Server Description`
-旁会多出一个半透明的方形按钮（图标为亮灰色翻译标志）：
+服务器浏览器（多人菜单 → 服务器列表）右侧的「服务器简介」面板里，标题栏右端会多出一个
+半透明的方形按钮（图标为亮灰色翻译标志）：
 
 - 点一下 → 把当前选中服务器的简介翻译成 `General/TargetLanguage` 并替换原文显示；
 - 再点一下 → 还原原文；
@@ -329,7 +329,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.3.5 loaded.
+   SimpleTranslation 0.3.6 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived

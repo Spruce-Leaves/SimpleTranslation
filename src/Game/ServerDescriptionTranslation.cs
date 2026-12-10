@@ -33,12 +33,12 @@ namespace SimpleTranslation
         private const float ScanInterval = 0.25f;
         private const float TextSyncInterval = 0.15f;
         private const float TitleRescanInterval = 1f;
-        private const float ButtonSize = 40f;
-        private const float IconSize = 30f;
+        private const float ButtonSize = 52f;
+        private const float IconSize = 44f;
 
         private static readonly Color IconOn = new Color(1f, 1f, 1f, 0.98f);
         private static readonly Color IconHover = new Color(1f, 1f, 1f, 0.85f);
-        private static readonly Color IconOff = new Color(0.82f, 0.82f, 0.82f, 0.6f);
+        private static readonly Color IconOff = new Color(0.88f, 0.88f, 0.88f, 0.72f);
         private static readonly Color IconError = new Color(1f, 0.4f, 0.4f, 1f);
 
         private static readonly FieldInfo DescriptionField =
@@ -652,12 +652,19 @@ namespace SimpleTranslation
             }
 
             var titleRect = _titleText.rectTransform;
-            var titleWidth = Mathf.Min(
-                Mathf.Max(0f, _titleText.preferredWidth),
-                titleRect.rect.width);
-            var world = titleRect.TransformPoint(new Vector3(
-                titleRect.rect.xMin + titleWidth + 10f,
-                titleRect.rect.center.y,
+
+            // Anchor the button to the right edge of the description header
+            // bar (the title is a single stretched Text, so its parent owns
+            // the usable right edge), not right after the title text.
+            var headerRect = titleRect.parent as RectTransform;
+            if (headerRect == null)
+            {
+                headerRect = titleRect;
+            }
+
+            var world = headerRect.TransformPoint(new Vector3(
+                headerRect.rect.xMax - ButtonSize * 0.5f - 8f,
+                headerRect.rect.center.y,
                 0f));
             _buttonRoot.position = world;
             if (_buttonRoot.GetSiblingIndex() != _buttonRoot.parent.childCount - 1)
@@ -820,18 +827,45 @@ namespace SimpleTranslation
                     // The source art is pure black. Image.color multiplies, so
                     // tinting alone would stay black; rewrite the pixels to a
                     // bright grey and keep the antialiased alpha channel.
+                    // The 1200x1200 canvas has wide transparent margins, so
+                    // also crop the sprite to the alpha bounding box: otherwise
+                    // the visible glyph is only ~60% of the icon size.
                     var pixels = texture.GetPixels32();
+                    var width = texture.width;
+                    var height = texture.height;
+                    var minX = width;
+                    var minY = height;
+                    var maxX = -1;
+                    var maxY = -1;
                     for (var i = 0; i < pixels.Length; i++)
                     {
-                        pixels[i] = new Color32(222, 222, 222, pixels[i].a);
+                        var alpha = pixels[i].a;
+                        if (alpha > 8)
+                        {
+                            var x = i % width;
+                            var y = i / width;
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+
+                        pixels[i] = new Color32(222, 222, 222, alpha);
                     }
 
                     texture.SetPixels32(pixels);
                     texture.Apply(false, false);
 
+                    var spriteRect = new Rect(0f, 0f, width, height);
+                    if (maxX >= minX && maxY >= minY)
+                    {
+                        spriteRect = new Rect(
+                            minX, minY, maxX - minX + 1, maxY - minY + 1);
+                    }
+
                     _iconSprite = Sprite.Create(
                         texture,
-                        new Rect(0f, 0f, texture.width, texture.height),
+                        spriteRect,
                         new Vector2(0.5f, 0.5f),
                         100f);
                     _iconSprite.name = "SimpleTranslationTranslationIcon";
