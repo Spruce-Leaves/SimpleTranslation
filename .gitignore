@@ -10,3 +10,4 @@ build/*.g.cs
 *.cfg
 *.bak
 dist/
+temp/

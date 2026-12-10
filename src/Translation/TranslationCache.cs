@@ -41,20 +41,12 @@ namespace SimpleTranslation
                     Touch(key);
                     return true;
                 }
-
-                // The game clamps long messages to 200 characters before rendering
-                // them in the chat preview, so allow a prefix lookup as well.
-                foreach (var pair in _map)
-                {
-                    if (pair.Key.Length > key.Length &&
-                        pair.Key.StartsWith(key, StringComparison.Ordinal))
-                    {
-                        value = pair.Value;
-                        return true;
-                    }
-                }
             }
 
+            // Exact keys only. A prefix lookup used to return the translation
+            // of any longer cached message that started with this text, so a
+            // short chat line like "ok" displayed the translation of an older
+            // "ok server closing thanks for coming" message.
             value = null;
             return false;
         }
