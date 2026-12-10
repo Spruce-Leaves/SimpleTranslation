@@ -274,6 +274,7 @@ namespace SimpleTranslation
                 if (_translate)
                 {
                     EnsureNameShown();
+                    RepaintList();
                 }
 
                 if (string.IsNullOrEmpty(_pendingOriginal) &&
@@ -769,6 +770,7 @@ namespace SimpleTranslation
                     StartName();
                 }
 
+                RepaintList();
                 SimpleTranslationPlugin.DebugLog("server description: translate on");
             }
             else
@@ -861,6 +863,7 @@ namespace SimpleTranslation
             {
                 _nameTranslation = cached;
                 EnsureNameShown();
+                RepaintList();
                 return;
             }
 

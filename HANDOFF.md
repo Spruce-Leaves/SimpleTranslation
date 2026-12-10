@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.5.0**，构建 `0b2940cd`（228,864 字节）。
-> HANDOFF 最后修订：2026-12（0.5.0：启用翻译后预翻译全部服务器名称/简介，环只跟选中）。
+> 最新：版本 **0.5.1**，构建 `b6f3480b`（228,864 字节）。
+> HANDOFF 最后修订：2026-12（0.5.1：首次开启翻译立即重绘名称）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -454,10 +454,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     环与选中状态解耦：`_pendingOriginal/_pendingName` 只用于选中请求，预翻译用
     `PrefetchInFlight/PrefetchNameInFlight`，结果到达只更新缓存/刷新行，不显示环、失败也不
     关闭翻译；关闭翻译时 `RestoreOriginal` 里 `RepaintList()` 让所有行回到原文。
+    0.5.1：首次开启翻译时列表行不会自己重走 `CreateListItem`，所以 `Toggle` 开启、
+    `StartName` 缓存命中、选中名称结果到达后都主动 `RepaintList()`，否则要等列表自身刷新
+    一次才显示译名。
 
 ---
 
-## 6. 待实机验证（0.5.0）
+## 6. 待实机验证（0.5.1）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -592,10 +595,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.4.2` / `478e1b53` | 服务器名称翻译在 `LateUpdate` 兜底重写（保证在 `ListControl.UpdateView` 之后）、名称匹配放宽为包含关系；找不到行时 Debug 输出 `name row not found` |
 | `0.4.3` / `1c6eed20` | 改为**包装 `ListControl.CreateListItem`** 在行创建时直接写译名（第二个参数是 `ListItem<T>` 池包装，需取 `.ListItem.Name`），并记住选中行 widget 供结果到达后直写；两个翻译按钮加载环直径再 +10px（服务器 62、设置页 42） |
 | `0.4.4` / `7453b1ce` | 安装 `CreateListItem` 包装后主动 `SyncName()` + `RepaintList()`（`UpdateView`）触发已存在行重绘；选中服务器变化时也重绘；环改为按直径生成纹理，**线宽固定**（服务器 10px、设置页 6px） |
-| `0.5.0` / `0b2940cd` | 启用翻译后**预翻译列表中所有服务器名称与简介**（`ListControl.Items` 收集，名称优先、0.08s/个入队，简介按 `UpdateSelectedStatus` 格式重建完整文本）；列表行对任意名称写缓存译文，结果到达自动 `RepaintList`；切换服务器即时显示缓存译文；**加载环/红环只跟随当前选中服务器**（预翻译不显示环、失败不关闭翻译）（最新） |
+| `0.5.0` / `0b2940cd` | 启用翻译后**预翻译列表中所有服务器名称与简介**（`ListControl.Items` 收集，名称优先、0.08s/个入队，简介按 `UpdateSelectedStatus` 格式重建完整文本）；列表行对任意名称写缓存译文，结果到达自动 `RepaintList`；切换服务器即时显示缓存译文；**加载环/红环只跟随当前选中服务器**（预翻译不显示环、失败不关闭翻译） |
+| `0.5.1` / `b6f3480b` | 修“第一次开启翻译名称不更新、刷新一次才出现”：`Toggle` 开启、`StartName` 缓存命中、选中名称结果到达后都主动 `RepaintList()`，不再等列表自身刷新才走 `CreateListItem` 包装（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，228,864 字节，
-SHA256 `0b2940cd1049aa08481511667077f32fbf2d5cddaeb8683677fb9ff5c27f0ce0`。
+SHA256 `b6f3480b113f6af9ca3065564f8a7643a7ffb320ec96275b39da82e2c24d415d`。
 
 ---
 
