@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.4.0**，构建 `e0214c79`（219,648 字节）。
-> HANDOFF 最后修订：2026-12（0.4.0：修服务器名称被列表重绘覆盖，切换服务器清空旧简介译文）。
+> 最新：版本 **0.4.1**，构建 `5bd6aa62`（222,720 字节）。
+> HANDOFF 最后修订：2026-12（0.4.1：翻译按钮加载环/失败红环浮窗/灰白状态）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -62,7 +62,8 @@ SimpleTranslation/
    │  ├─ NativeInputActions.cs # Rewired 原版按键
    │  ├─ ServerDescriptionTranslation.cs # 服务器浏览器简介/名称翻译
    │  ├─ MultiplayerSettingsTranslation.cs # 飞行中服务器设置页名称/简介翻译
-   │  ├─ TranslationIcon.cs    # 嵌入 Translation.png（染 222 灰 + bbox 裁剪）
+   │  ├─ TranslationIcon.cs    # 嵌入 Translation.png（染白 + bbox 裁剪）
+   │  ├─ TranslationRing.cs    # 翻译按钮的加载环/红环/错误浮窗
    │  └─ FontSupport.cs        # 中文 TMP fallback
    ├─ Translation/             # 缓存、服务、RichTextProtector
    │  └─ Providers/            # 8 个后端（google/indextranslate/mymemory/deepl/baidu/tencent/openai/custom）
@@ -420,10 +421,16 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     就被覆盖。0.4.0 patch `ListControl<LobbyData>.UpdateView` Postfix，重绘后再写译文；选中
     行判断同时用 `Widget.IsSelected` 和 class `list-item-selected`
     （`UpdateSelectedStateOfPooledListItemWidget` 设置的是 class，不是 IsSelected）。
+33. **翻译按钮加载环/失败浮窗（0.4.1）**：复用反向翻译的 `StatusSpinner` + 环 sprite
+    （`ChatStatusOverlay.RingSprite/TailRingSprite` 改为 internal）新建 `TranslationRing`：
+    环挂按钮下、直径 = 图标 + 12（服务器浏览器 40+12=52，设置页 20+12=32）；翻译中显示
+    渐变蓝环旋转，成功后 `Hide`，失败显示同尺寸红环 + 错误浮窗（黑色底/红字，挂 Canvas
+    根、按钮下方 10px，避免被面板 Mask 裁剪）。图标纹理改为纯白，按钮 `Image.color`
+    控制状态：不翻译灰 (0.55)、翻译白 (1.0)、悬停亮灰、失败红。
 
 ---
 
-## 6. 待实机验证（0.4.0）
+## 6. 待实机验证（0.4.1）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -480,6 +487,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 22. 服务器名称/默认简介（0.4.0）：点标题按钮后选中行的名称应变译文（用英文长名验证），
     滚动/刷新列表后仍保持；从简介很多的服务器切到只有 `Game Version/PeacefulMode` 的
     服务器，必须显示当前服务器的新译文（不能沿用上一台），再切回原服务器也正常。
+23. 翻译按钮（0.4.1）：服务器浏览器图标直径 40px、环 52px；设置页图标 20px、环 32px；
+    点击后环旋转、完成消失；断网/错误后端时红环 + 按钮下方浮窗显示错误；不翻译灰、
+    翻译白；切换服务器/关闭面板时环和浮窗不残留。
 
 ---
 
@@ -546,10 +556,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.3.7` / `4d8f1e36` | 输入框圆角改 4x 超采样纹理（256×256、radius/border 80、`ppuMult=4`）+ 1px alpha 羽化，修圆角阶梯/粗糙（聊天框用游戏原 sprite，输入框原来只有 1 纹素/画布单位） |
 | `0.3.8` / `79d24676` | 服务器浏览器**名称**翻译（与简介共用按钮）；飞行中「服务器设置」页名称/简介翻译（按钮在 Server Name 后）；反向翻译失效兜底（`ReverseHotkey` 物理键、聊天栏重建 `EnsureAlive`、语言菜单 clamp）；图标逻辑抽到 `TranslationIcon` |
 | `0.3.9` / `a9095650` | 修聊天短消息复用旧译文：删除 `TranslationCache.TryGet` 的前缀匹配，只做精确 key 查找（`ok` 不再命中 `ok server closing …` 的旧译文） |
-| `0.4.0` / `e0214c79` | 修服务器名称翻译被列表重绘覆盖（patch `ListControl.UpdateView` Postfix，选中行用 `list-item-selected` class）；切换服务器时按 `SelectedItem.Name` 清空旧简介译文；含 0.3.9 的缓存前缀修复（最新） |
+| `0.4.0` / `e0214c79` | 修服务器名称翻译被列表重绘覆盖（patch `ListControl.UpdateView` Postfix，选中行用 `list-item-selected` class）；切换服务器时按 `SelectedItem.Name` 清空旧简介译文；含 0.3.9 的缓存前缀修复 |
+| `0.4.1` / `5bd6aa62` | 服务器浏览器按钮图标 40px；两个翻译按钮外套反向翻译同款加载环（图标+12），翻译中旋转、成功清除、失败红环 + 错误浮窗；不翻译图标灰、翻译白（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，219,648 字节，
-SHA256 `e0214c79eed40e3bf3041eb056df76c58655e61ef630b9fd332ad0374af28138`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，222,720 字节，
+SHA256 `5bd6aa62a5f0e5ebdd6ddc955a80d0d36434fefaa3e1e5fb1114160154de46d1`。
 
 ---
 

@@ -447,7 +447,7 @@ namespace SimpleTranslation
             return state;
         }
 
-        private static Sprite RingSprite
+        internal static Sprite RingSprite
         {
             get
             {
@@ -464,7 +464,7 @@ namespace SimpleTranslation
         /// Ring whose alpha goes from 100% at one end to 10% at the other, so a
         /// rotating image reads as a moving comet tail instead of a static ring.
         /// </summary>
-        private static Sprite TailRingSprite
+        internal static Sprite TailRingSprite
         {
             get
             {

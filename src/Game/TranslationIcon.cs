@@ -8,8 +8,9 @@ namespace SimpleTranslation
     ///
     /// The source art is pure black on a transparent 1200x1200 canvas with wide
     /// empty margins. An Image.color multiply would keep it black, so the
-    /// pixels are rewritten to a bright grey once, and the sprite is cropped to
-    /// the alpha bounding box so the glyph fills the requested icon size.
+    /// pixels are rewritten to white once (the button's Image.color then dims
+    /// them to grey or keeps them white for the on/off state), and the sprite is
+    /// cropped to the alpha bounding box so the glyph fills the requested size.
     /// </summary>
     internal static class TranslationIcon
     {
@@ -86,7 +87,7 @@ namespace SimpleTranslation
                             if (y > maxY) maxY = y;
                         }
 
-                        pixels[i] = new Color32(222, 222, 222, alpha);
+                        pixels[i] = new Color32(255, 255, 255, alpha);
                     }
 
                     texture.SetPixels32(pixels);

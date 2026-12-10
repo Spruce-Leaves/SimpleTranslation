@@ -30,11 +30,12 @@ namespace SimpleTranslation
     {
         private const float ButtonSize = 26f;
         private const float IconSize = 20f;
+        private const float RingDiameter = IconSize + 12f;
         private const float ScanInterval = 1f;
 
-        private static readonly Color IconOn = new Color(1f, 1f, 1f, 0.98f);
-        private static readonly Color IconHover = new Color(1f, 1f, 1f, 0.85f);
-        private static readonly Color IconOff = new Color(0.88f, 0.88f, 0.88f, 0.72f);
+        private static readonly Color IconOn = new Color(1f, 1f, 1f, 1f);
+        private static readonly Color IconHover = new Color(0.92f, 0.92f, 0.92f, 0.95f);
+        private static readonly Color IconOff = new Color(0.55f, 0.55f, 0.55f, 0.62f);
         private static readonly Color IconError = new Color(1f, 0.4f, 0.4f, 1f);
 
         private static readonly FieldInfo NameWidgetField =
@@ -397,6 +398,7 @@ namespace SimpleTranslation
 
             _pendingName = _nameOriginal;
             translations.Enqueue(_nameOriginal);
+            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter);
         }
 
         private static void StartDescription()
@@ -426,6 +428,7 @@ namespace SimpleTranslation
 
             _pendingDescription = _descriptionOriginal;
             translations.Enqueue(_descriptionOriginal);
+            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter);
         }
 
         public static bool TryAccept(TranslationResult result)
@@ -458,6 +461,7 @@ namespace SimpleTranslation
             {
                 _errorUntil = Time.unscaledTime + 3f;
                 Restore();
+                TranslationRing.ShowFailure(_buttonRoot, RingDiameter, result.Error);
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "server settings: translate failed: " + result.Error);
                 return true;
@@ -482,6 +486,13 @@ namespace SimpleTranslation
 
             SimpleTranslationPlugin.DebugLog(
                 "server settings: [" + result.Original + "] => [" + result.Translation + "]");
+
+            if (string.IsNullOrEmpty(_pendingName) &&
+                string.IsNullOrEmpty(_pendingDescription))
+            {
+                TranslationRing.Hide(_buttonRoot);
+            }
+
             return true;
         }
 
@@ -521,6 +532,7 @@ namespace SimpleTranslation
         private static void Restore()
         {
             _translate = false;
+            TranslationRing.Hide(_buttonRoot);
             if (!string.IsNullOrEmpty(_nameOriginal) && ReadName() != _nameOriginal)
             {
                 WriteName(_nameOriginal);
@@ -617,6 +629,8 @@ namespace SimpleTranslation
             {
                 _buttonRoot.SetAsLastSibling();
             }
+
+            TranslationRing.UpdatePosition(_buttonRoot);
 
             var hover = RectTransformUtility.RectangleContainsScreenPoint(
                 _buttonRoot, Input.mousePosition, GetCamera());
@@ -779,6 +793,7 @@ namespace SimpleTranslation
             _descriptionOriginal = null;
             _descriptionTranslation = null;
             _pendingDescription = null;
+            TranslationRing.ClearAll();
         }
     }
 }
