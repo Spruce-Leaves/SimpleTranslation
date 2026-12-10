@@ -250,6 +250,24 @@ ResponsePath = "data.translations.0.text"
 - `Body` 支持 `{text}`、`{text_json}`（JSON 转义）、`{source}`、`{target}`。
 - `ResponsePath` 是 `JToken.SelectToken` 路径；留空表示响应体本身就是译文。
 
+### 3.11 其他翻译（服务器简介）
+
+服务器浏览器（多人菜单 → 服务器列表）右侧的「服务器简介」面板里，标题 `Server Description`
+旁会多出一个半透明的方形按钮（图标为亮灰色翻译标志）：
+
+- 点一下 → 把当前选中服务器的简介翻译成 `General/TargetLanguage` 并替换原文显示；
+- 再点一下 → 还原原文；
+- 翻译请求复用聊天栏的后端、缓存、超时与代理设置；失败时按钮短暂变红，再点一次重试；
+- 服务器简介为空、面板未打开或配置关闭时按钮自动隐藏；
+- 切换服务器后，若翻译仍处于开启状态，会自动翻译新服务器的简介。
+
+配置（GravyMenu → 简单翻译 → **其他翻译**）：
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `OtherTranslation/Enabled` | `true` | 聊天栏以外的界面翻译总开关 |
+| `OtherTranslation/ServerDescription` | `true` | 是否在服务器简介标题旁显示翻译按钮 |
+
 ---
 
 ## 4. 中文字体
@@ -311,7 +329,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.1.3 loaded.
+   SimpleTranslation 0.3.4 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
@@ -335,6 +353,9 @@ ResponsePath = "data.translations.0.text"
 9. 检查其他模组/零件属性输入框不受影响（本插件只调整聊天栏自身的布局，不修改全局样式表）。
 10. 重新进入场景/换局后，新消息仍能翻译，旧行不会重复翻译。
 11. `BepInEx/plugins` 下没有重复的 `SimpleTranslation*.dll`。
+12. 打开服务器浏览器并选中一个带简介的服务器：标题 `Server Description` 右侧应出现亮灰色
+    方形翻译按钮；点一下简介变成译文，再点一下还原原文；切换服务器时按钮跟随标题且不遮挡
+    其它控件；`OtherTranslation/ServerDescription=false` 时不显示按钮。
 
 如果 patch 未生效，日志会输出 `SimpleTranslation: Harmony patch failed:` 加完整堆栈，
 请在 issue 中附上该段日志。

@@ -1,7 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.3.3**，构建 `104c4def`（152,064 字节）。
+> 最新：版本 **0.3.4**，构建 `b8a581ef`（207,872 字节）。
+> HANDOFF 最后修订：2026-12（0.3.4：服务器浏览器服务器简介翻译）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -59,6 +60,7 @@ SimpleTranslation/
    │  ├─ BackendMenu.cs        # 翻译后端列表（原生面板 + IMGUI 兜底）
    │  ├─ GravyBackendPatch.cs  # GravyMenu Provider 行改成下拉（反射 patch）
    │  ├─ NativeInputActions.cs # Rewired 原版按键
+   │  ├─ ServerDescriptionTranslation.cs # 服务器浏览器简介翻译按钮/状态
    │  └─ FontSupport.cs        # 中文 TMP fallback
    ├─ Translation/             # 缓存、服务、RichTextProtector
    │  └─ Providers/            # 8 个后端（google/indextranslate/mymemory/deepl/baidu/tencent/openai/custom）
@@ -168,6 +170,14 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   锚点 x = 行左边缘 + 150、y = 鼠标位置；面板 pivot (0,1)，`position` 即左上角。
   `Translation/BackendPicker=false` 回原版 Spinner 点击；选中后写
   `Provider.Value = DisplayName(id)`（混合大小写）并 `GravyPanelScript.Rebuild()`。
+- **服务器简介翻译（0.3.4）**：服务器浏览器 `ServerBrowserDialogScript` 的
+  `_descriptionText`（`TextWidget`，widget id `server-description-text`）是简介正文；
+  标题是同一面板 header 里的 `Server Description` Text。按钮为 dialog 根下的纯 UGUI 子节点
+  （非 Widget，不参与 Juicy 布局），每帧贴标题右边缘（`preferredWidth` + 10px）；图标取
+  `res/Translation.png` 嵌入资源，加载时把像素统一染成 222 灰（原图纯黑，
+  `Image.color` 乘色仍是黑），alpha 保留。点击用 `Input.GetMouseButtonDown` + 矩形命中
+  切换原文/译文；译文写入 `TextWidget.Text`（内部即 TMP.text）。`UpdateSelectedStatus`
+  Postfix 在游戏重写原文后立即恢复译文；`SyncText` 每 0.15s 兜底检测描述变化/切换服务器。
 
 ---
 
@@ -272,11 +282,12 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     文本），点击也是轮询；`ChatReflection` 的 `AccessTools.TypeByName` 在 0.2.8 已换
     `FindType`。所以本插件页现在既不 patch、也不新建控件、也不建类型缓存。
     战绩页自己的 `AccessTools.TypeByName` 本插件管不到。**0.3.2 实测：无 patch、无新增控件、
-    无全局缓存，本插件页仍卡 14.21s** → 耗时在 GravyMenu 逐项创建本 tab 的 50 个配置控件，
-    与下拉无关。GravyMenu 不开源，`GravyMenuFast`/`GravyMenuFork` 是反编译改的（侵权、效果
-    不佳），不要用；唯一合法手段是减少本 tab 的项数（`gravy:hidden`）或接受。
-    0.2.5–0.2.6 的「高级项默认 `gravy:hidden`」已在 0.2.7 回滚；0.3.3 起 `frame stall` 日志
-    用来把 14.21s 钉到具体帧。
+    无全局缓存，本插件页仍卡 14.21s**；保持本插件加载、只启用/禁用汉化对照：**禁用
+    SP2Chinese 后本插件页秒开，所以 14s 是汉化插件（SP2Chinese）**，与 GravyMenu、本插件
+    代码都无关。但 **tempTest（1–42 项）触发不了**，说明触发条件不是 GravyMenu 项数本身，
+    而与本插件 tab 的**配置内容**（长中文描述/tooltip、输入框数量、section 数、配置类型）
+    有关，尚未二分。本插件不需要为此改代码；不 patch GravyMenu 仍然是对的（避免再引入
+    第二个一次性开销）。
     **副作用（0.2.8–0.3.0 的重大回归）**：把 `ChatReflection` 的 `AccessTools.TypeByName`
     换成 `Assembly.GetType` 时只按**全名**查找，而 `ChatMessage` 在 `Assets.Scripts.Flight.UI`
     命名空间里 → 返回 null → `GetMessageText` 全空 → `Enqueue` 不触发 → **所有后端都不翻译**
@@ -329,17 +340,32 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     `CrashDetector.ReportedAsEarlierCrash`，报告文案多了「The game crashed last time (时间)」；
     类型/方法集合无增减，`GravyPanelScript`/`Widget`/`Rebuild`/配置页行结构都没变，README
     与 0.3.0 逐字节相同。所以 0.2.9+ 的轮询方案不受新旧版影响。
-27. **14.21s 冷加载的结论（0.3.2 实测）**：0.3.2 已完全不 patch GravyMenu、不创建控件、
-    `ChatReflection` 也不建全局缓存，本插件页仍卡 **14.21s**；所以耗时是 GravyMenu 打开
-    本 tab 时**逐项创建 50 个配置控件**本身，和下拉/patch 都无关。GravyMenu 不开源，
-    `GravyMenuFast`/`GravyMenuFork` 是反编译改的（侵权、效果不佳），不要用。本插件能做的
-    合法加速只有**减少本 tab 的 ConfigEntry 数量**（`gravy:hidden`）或接受这个耗时。
-    0.3.3 起每帧记录 `Time.realtimeSinceStartup` 差，`frame stall XXXXms` 可把 14.21s
-    钉到具体帧（打开页面那一帧本插件没有任何 patch/控件创建）。
+27. **14.21s 冷加载的精确原因（2026-12 定位）**：**GravyMenu 里 `string` 类型的配置项
+    （界面上是输入框）的值包含大量中文时**，切换 tab 触发整页 `Rebuild` 会卡 12–14s；把该值
+    改成短文本/英文就秒开；禁用 SP2Chinese 也秒开。所以是 **SP2Chinese 对 TMP 输入框长中文
+    文本的处理**（逐字符词典/字体图集的一次性开销），与 GravyMenu、本插件都无关。
+    复现：`OpenAI/SystemPrompt` 填 ~700 字中文提示词，切走再切回「简单翻译」页；
+    `tempTest`（Mimic 短值）复现不了，是因为它的输入框值都是短文本/英文——把某个 `Item`
+    的值改成一段长中文也能复现。
+    本插件**不做规避**（用户决定）；给汉化插件的反馈见 `tempTest/ISSUE_SP2Chinese.md`。
+    `GravyMenuFast`/`GravyMenuFork` 是反编译改的（侵权、效果不佳），不要用。
+    0.3.3 的 `frame stall XXXXms` 日志可用于验证。
+28. **服务器简介翻译（0.3.4）的三个坑**：
+    1. **标题定位不能按文本匹配**：SP2Chinese 会把 `Server Description` 汉化，所以
+       `FindTitle` 从简介文本向上走，取第一个“当前分支之外”的 TMP 标签（header），
+       与文字无关；行容器里只有标题一个 TMP，命中稳定。
+    2. **图标不能只改 `Image.color`**：`res/Translation.png` 的 RGB 是纯黑（调色板 P），
+       `Image.color` 是乘色，改成亮灰仍然是黑。必须 `LoadImage → GetPixels32` 把 RGB
+       统一写成 222，保留 alpha（边缘抗锯齿），再 `SetPixels32/Apply`。
+    3. **游戏会重写简介原文**：`UpdateSelectedStatus` 每次选中/刷新都会重新设置
+       `_descriptionText.Text`，只写一次译文会被覆盖。用 Postfix 在它之后立即写回译文，
+       且只在“当前文本 == 该译文的原文”时才写（否则会把 A 服务器的译文盖到刚切到的 B 上）；
+       `SyncText` 每 0.15s 兜底处理切换服务器/未 patch 的更新路径。翻译请求仍在飞时切换
+       服务器，结果按 `_pendingOriginal` 丢弃，不写回。
 
 ---
 
-## 6. 待实机验证（0.3.3）
+## 6. 待实机验证（0.3.4）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -374,6 +400,12 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 17. 打开本插件 tab 时日志应出现 `frame stall XXXXms`（0.3.3 新增），用它的数值和前后日志
     确认 14.21s 落在 GravyMenu 构建的那一帧（本插件此时没有任何 patch/控件创建）。
     若报 HTTP 4xx/非 JSON，抓 `IndexTranslate HTTP …` 原文看是否被 WAF 拦。
+18. 服务器简介（0.3.4）：打开服务器浏览器选中带简介的服务器，标题 `Server Description`
+    右侧出现亮灰方形按钮；点一下简介变译文（其余内容/换行保留），再点还原；切换服务器
+    后按钮不遮挡标题文字、译文不串到新服务器；翻译在飞时切服务器不应把旧译文写过去；
+    失败时按钮变红、再点重试；`OtherTranslation/ServerDescription=false` 时按钮消失且
+    简介回到原文；日志出现 `server description: patched …`（Debug）与
+    `server description: […] => […]`。
 
 ---
 
@@ -386,10 +418,12 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   （Windows cmd）或 `ln`（WSL）。
 - 日志前缀：`SimpleTranslation:`、`[NativeInput]`、`[Debug]`、`language menu:`、
   `input resize:`、`input layout:`、`input bg:`、`input viewport:`、`send button:`、
-  `resize: grip offset=`、`backend menu:`、`backend picker:`、`status overlay:`、`translate failed:`。
+  `resize: grip offset=`、`backend menu:`、`backend picker:`、`status overlay:`、
+  `server description:`、`translate failed:`。
 - `LogRequests=true` 才输出 `[Debug]` 和 `[原文] => [译文]`。
 - 启动时打印 ChatPatches 的 6 个 patch 与 `[NativeInput] registered …`；GravyMenu 就绪后
   （不再 patch）打印 `backend picker ready (no GravyMenu patches; row found by polling)`。
+- `frame stall XXXXms`（0.3.3，任何 ≥1s 的帧；用于确认 GravyMenu 切页/打开页面的卡顿）；
 - `chat reflection ready (ChatMessage=…, eventArgs=…)`（首次聊天反射初始化）；
   `resize: grip clipped by chat background`（手柄裁剪安装，Debug）；
   `mymemory quota finished (de= attached=…)`（邮箱是否随请求发送）；
@@ -431,23 +465,41 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.3.0` / `a2a2aff1` | 下拉顺序改 Google 第一；IndexTranslate 新增配置组（Bind 在 MyMemory 之后）；Provider 值/按钮文本支持混合大小写（`DisplayName`）；**删除补角**，三角用背景 sprite 做 Mask 只渲染与框重叠的部分 |
 | `0.3.1` / `7758ba90` | 修 0.2.8 起的回归：`FindType` 短名回退（Game.dll 优先），`ChatMessage`/`ChatMessageEventArgs` 重新解析成功，所有后端恢复翻译 |
 | `0.3.2` / `f161813d` | 修点击分组标题误开下拉：label 精确匹配（排除 tooltip 描述）、行容器按高度选、点击时总是重扫行 rect |
-| `0.3.3` / `104c4def` | 误触发改为**只认 label 自身 rect**（折叠 section 不再把 header 算进去）、跳过未激活节点；新增 `frame stall Xms` 帧卡顿日志（定位 14.21s）（最新） |
+| `0.3.3` / `104c4def` | 误触发改为**只认 label 自身 rect**（折叠 section 不再把 header 算进去）、跳过未激活节点；新增 `frame stall Xms` 帧卡顿日志（定位 14.21s） |
+| `0.3.4` / `b8a581ef` | 新增服务器浏览器**服务器简介翻译**：标题旁亮灰方形按钮（`res/Translation.png` 嵌入、像素染 222 灰）、点击切换原文/译文、`UpdateSelectedStatus` Postfix 防覆盖、切换服务器不串译文；新增「其他翻译」配置组（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，152,064 字节，
-SHA256 `104c4def0888171384e174ff41c2ffb0d02de650e54adb937d93677bcb401981`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，207,872 字节，
+SHA256 `b8a581ef0a52dc5469705115b6c97d7cce7b8a1eb7d25476b3a96231a75031ea`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.3.3，重点：折叠状态下点分组标题不再弹下拉；`frame stall` 日志
-   落在哪一帧；`chat reflection ready (ChatMessage=True)`；
-   GravyMenu 页是否**彻底不卡**（本版完全不 patch
-   GravyMenu；若仍卡就只能是 GravyMenu 自身的一次性构建，需要 Fork 分帧）；
+1. 按第 6 节实机验证 0.3.4，重点：服务器简介按钮位置/亮灰图标/点击切换/失败变红；
+   翻译在飞时切服务器不串译文；`OtherTranslation` 两个开关；
+   折叠状态下点分组标题不再弹下拉；`frame stall` 日志落在哪一帧；
+   `chat reflection ready (ChatMessage=True)`；GravyMenu 页是否**彻底不卡**；
    点「翻译后端」行开下拉、Spinner 值是否被回滚；右下角三角是否只剩框内部分；
-2. 若 0.3.0 打开仍卡 12s：看 `chat reflection ready` 出现在哪一帧（若在打开页面时出现，
+2. 若简介按钮位置偏左/偏右：看标题 TMP 的 `preferredWidth` 与 `rect.width`（0.3.4 取
+   `min(preferredWidth, rect.width) + 10px`），必要时改成按 `textInfo.lineInfo[0].length`
+   或固定偏移；
+3. 若游戏重写简介时仍能看到一帧原文闪动，把 `UpdateSelectedStatus` Postfix 换成
+   Prefix（在游戏写入前不可行）或加快 `TextSyncInterval`（0.15s）；
+4. 若 0.3.0 打开仍卡 12s：看 `chat reflection ready` 出现在哪一帧（若在打开页面时出现，
    说明还有代码路径
    提前初始化聊天反射）；此时抓完整 `LogOutput.log` 按时间点查 GravyMenu/其它插件；
-3. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
+5. 若手柄 `grip offset` 仍为 0（说明背景 rect 与面板一致），改为按 `chat-background` 的
    `margin` 反推外扩量；
-4. 稳定后更新 README 验证清单。
+6. 稳定后更新 README 验证清单。
+
+---
+
+## 10. 测试产物（不随插件发布）
+
+- `tempTest/`：给汉化作者的 PoC 插件（GUID `com.sp2.temptest`，tab「简单翻译2」）。
+  `[test] PocText` 是**唯一会保存到 cfg** 的输入框（默认 500 字中文 → 打开/切页即复现 12-14s）；
+  `Count`/`Mix`/`LongDescriptions`/`Mimic`/`PatchTooltip` 是项数/内容实验开关。
+  构建 `tempTest/build.sh`；精确原因见坑 27，issue 草稿 `tempTest/ISSUE_SP2Chinese.md`。
+- `SimpleTranslationTest/`：本插件的测试副本（GUID `com.sp2.simpletranslation.test`，dll
+  `SimpleTranslationTest.dll`，tab「简单翻译(测试)」）。`[Test]` 下 6 个 `Disable*` 开关在
+  `PatchAll` 后 `Unpatch` 对应 patch；只在定位问题时用，**不要和正式版同时启用**。

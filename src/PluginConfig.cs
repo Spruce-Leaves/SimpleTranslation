@@ -71,6 +71,9 @@ namespace SimpleTranslation
         public ConfigEntry<int> InputLines { get; }
         public ConfigEntry<bool> HideInputGrip { get; }
 
+        public ConfigEntry<bool> OtherTranslationEnabled { get; }
+        public ConfigEntry<bool> ServerDescriptionTranslation { get; }
+
         public volatile bool ReloadRequested;
 
         public PluginConfig(ConfigFile config)
@@ -261,6 +264,16 @@ namespace SimpleTranslation
 
             HideInputGrip = config.Bind("Style", "HideInputGrip", false,
                 Label("隐藏输入框底部的拖拽灰条（只隐藏外观，仍然可以拖动）。", "样式", "隐藏输入框拖拽条"));
+
+            // Keep the bind order: GravyMenu lists sections in this order, so
+            // "其他翻译" appears after "样式" (the styles section).
+            OtherTranslationEnabled = config.Bind("OtherTranslation", "Enabled", true,
+                Label("聊天栏以外的界面翻译（目前是服务器浏览器的服务器简介）总开关。",
+                    "其他翻译", "启用其他翻译"));
+
+            ServerDescriptionTranslation = config.Bind("OtherTranslation", "ServerDescription", true,
+                Label("在服务器浏览器的「服务器简介」标题旁显示翻译按钮；点一下切换原文/译文。",
+                    "其他翻译", "服务器简介翻译按钮"));
 
 
             AttachReloadHandlers();

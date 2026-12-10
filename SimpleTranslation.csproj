@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <Version>0.3.3</Version>
+    <Version>0.3.4</Version>
     <DebugType>portable</DebugType>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <SP2GameDir Condition="'$(SP2GameDir)' == '' and '$(SP2_GAME_DIR)' != ''">$(SP2_GAME_DIR)</SP2GameDir>
@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
+    <EmbeddedResource Include="res/Translation.png" LogicalName="SimpleTranslation.Translation.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -55,6 +56,10 @@
     </Reference>
     <Reference Include="UnityEngine.InputLegacyModule">
       <HintPath>$(SP2GameDir)/SimplePlanes 2_Data/Managed/UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.ImageConversionModule">
+      <HintPath>$(SP2GameDir)/SimplePlanes 2_Data/Managed/UnityEngine.ImageConversionModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.TextRenderingModule">
