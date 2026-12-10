@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.3.7**，构建 `4d8f1e36`（208,384 字节）。
-> HANDOFF 最后修订：2026-12（0.3.7：输入框圆角 4x 超采样 + 羽化）。
+> 最新：版本 **0.3.8**，构建 `79d24676`（219,136 字节）。
+> HANDOFF 最后修订：2026-12（0.3.8：服务器名称/设置页翻译，反向翻译兜底修复）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -60,7 +60,9 @@ SimpleTranslation/
    │  ├─ BackendMenu.cs        # 翻译后端列表（原生面板 + IMGUI 兜底）
    │  ├─ GravyBackendPatch.cs  # GravyMenu Provider 行改成下拉（反射 patch）
    │  ├─ NativeInputActions.cs # Rewired 原版按键
-   │  ├─ ServerDescriptionTranslation.cs # 服务器浏览器简介翻译按钮/状态
+   │  ├─ ServerDescriptionTranslation.cs # 服务器浏览器简介/名称翻译
+   │  ├─ MultiplayerSettingsTranslation.cs # 飞行中服务器设置页名称/简介翻译
+   │  ├─ TranslationIcon.cs    # 嵌入 Translation.png（染 222 灰 + bbox 裁剪）
    │  └─ FontSupport.cs        # 中文 TMP fallback
    ├─ Translation/             # 缓存、服务、RichTextProtector
    │  └─ Providers/            # 8 个后端（google/indextranslate/mymemory/deepl/baidu/tencent/openai/custom）
@@ -178,6 +180,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
   `Image.color` 乘色仍是黑），alpha 保留。点击用 `Input.GetMouseButtonDown` + 矩形命中
   切换原文/译文；译文写入 `TextWidget.Text`（内部即 TMP.text）。`UpdateSelectedStatus`
   Postfix 在游戏重写原文后立即恢复译文；`SyncText` 每 0.15s 兜底检测描述变化/切换服务器。
+- **服务器名称/设置页翻译（0.3.8）**：服务器浏览器标题旁按钮同时翻译**选中服务器名称**
+  （`ListControl<LobbyData>.SelectedItem.Name`，写到选中行的 TextWidget）和简介；名称用
+  `SelectedItem.Name`（游戏数据，不被我们的写入影响）判断切换，行回收后若文本既非原文也
+  非译文则重新查找。飞行中 `MultiplayerSettingsPanelScript`：`_serverNameTextWidget`
+  （TextWidget）+ `_serverDescriptionWidget`（InputWidget），按钮挂在 `Server Name` label
+  父级、label 右缘 +6px；`UpdateFromSteamLobbyData` Postfix 恢复译文，
+  `OnServerDescriptionChanged` Prefix 在显示译文时跳过保存。
 
 ---
 
@@ -377,9 +386,29 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
        校验迟到结果；被放弃的旧原文放进 `Abandoned`（≤16 条），结果到达时消费但不应用，
        避免失败状态漏进聊天栏。
 
+29. **反向翻译“玩到一半失效”（0.3.8）**：
+    1. 聊天栏会在场景切换时重建（日志 `language button installed` 多次）；`ChatUi._script`
+       可能指向已销毁的旧实例 → `ReadInput()` 永远 null → 按翻译键静默 return（无加载图标）。
+       0.3.8：`Plugin.Update` 每 0.5s `ChatUi.EnsureAlive()`，发现 `_script.Widget` 失效就
+       `Resources.FindObjectsOfTypeAll<MultiplayerChatScript>` 找 active 实例并重新 `Install`。
+    2. 加入服务器/重载输入数据后可能丢掉注入的 Rewired action → 自定义绑定键失效，而旧实现
+       只回退固定 F7。0.3.8 新增 `Translation/ReverseHotkey`（默认 F7）物理兜底键；游戏内改过
+       绑定就把这里改成同一个键。
+    3. `ButtonScreenPosition` 对旧按钮 rect 可能算出屏幕外坐标 → 语言面板“按不出来”；
+       现在 clamp 到屏幕内。
+    4. `ChatUi.TranslateInput` 输入为空时也打 `reverse translate: input is empty`（Debug），
+       下次先看日志判断是“键没触发”还是“输入为空”。
+30. **服务器设置页写译文不能触发保存（0.3.8）**：`MultiplayerSettingsPanelScript` 的描述
+    输入框绑定 TMP 的 `OnEndEdit`（不是 `onValueChanged`），程序写 `InputWidget.Text` 不会
+    立即保存；但玩家在译文显示时点一下输入框再点别处会触发 `OnEndEdit`，
+    `OnServerDescriptionChanged` 会把**译文**写回 Steam Lobby。0.3.8 用 Prefix 在“输入框
+    内容 == 我们的译文”时跳过该方法；玩家编辑成新文本时照常保存。名称/描述会在
+    `UpdateFromSteamLobbyData` 中被游戏重写，Postfix 立即 `SyncText()` 恢复译文。名称行按钮
+    挂到 `Server Name` label 的父级（非布局组），位置 = label 右缘 + 6px。
+
 ---
 
-## 6. 待实机验证（0.3.5）
+## 6. 待实机验证（0.3.8）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -423,6 +452,13 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     按钮不遮挡标题文字；失败时按钮变红、再点重试；`OtherTranslation/ServerDescription=false`
     时按钮消失且简介回到原文；日志出现 `server description: patched …`（Debug）与
     `server description: […] => […]`。
+19. 服务器名称（0.3.8）：服务器浏览器里点标题旁按钮后，**列表选中行的服务器名称也应变成
+    译文**（与简介同一个按钮状态），再点还原；切换服务器时名称/简介各自跟随、不串；
+    滚动/刷新列表后名称译文仍能恢复；同名服务器不应把非选中行的名称改掉。
+20. 飞行中「服务器设置」页（0.3.8）：`Server Name` 文字右侧出现 26px 按钮，点击后名称和
+    描述输入框都变成译文，再点还原；关闭/重开面板仍正常；**译文显示时点一下描述输入框再点
+    别处，不能把译文保存成服务器简介**；反向翻译：加入服务器后按绑定键仍能翻译、EN 按钮
+    能打开语言菜单；若自定义过绑定键，把 `Translation/ReverseHotkey` 改成同一个键。
 
 ---
 
@@ -486,10 +522,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.3.4` / `b8a581ef` | 新增服务器浏览器**服务器简介翻译**：标题旁亮灰方形按钮（`res/Translation.png` 嵌入、像素染 222 灰）、点击切换原文/译文、`UpdateSelectedStatus` Postfix 防覆盖；新增「其他翻译」配置组 |
 | `0.3.5` / `e93a7973` | 修 0.3.4 的串服务器：**用 `TextWidget.RichText`（游戏写入的原始字段）判断服务器/描述变化**，不再比较被译文覆盖的 TMP 文本；迟到结果按 RichText 丢弃并消费（不污染聊天状态） |
 | `0.3.6` / `0a0bff5c` | 简介翻译按钮改为**标题栏右端**（header 行右边缘 -8px），按钮 52、图标 44；图标 sprite 按 alpha bbox 裁剪（原 1200 画布大留白让图形只占 ~60%） |
-| `0.3.7` / `4d8f1e36` | 输入框圆角改 4x 超采样纹理（256×256、radius/border 80、`ppuMult=4`）+ 1px alpha 羽化，修圆角阶梯/粗糙（聊天框用游戏原 sprite，输入框原来只有 1 纹素/画布单位）（最新） |
+| `0.3.7` / `4d8f1e36` | 输入框圆角改 4x 超采样纹理（256×256、radius/border 80、`ppuMult=4`）+ 1px alpha 羽化，修圆角阶梯/粗糙（聊天框用游戏原 sprite，输入框原来只有 1 纹素/画布单位） |
+| `0.3.8` / `79d24676` | 服务器浏览器**名称**翻译（与简介共用按钮）；飞行中「服务器设置」页名称/简介翻译（按钮在 Server Name 后）；反向翻译失效兜底（`ReverseHotkey` 物理键、聊天栏重建 `EnsureAlive`、语言菜单 clamp）；图标逻辑抽到 `TranslationIcon`（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，208,384 字节，
-SHA256 `4d8f1e36621a720b68ef764a018b0fd88346f74cced56b2268562f031d2236ab`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，219,136 字节，
+SHA256 `79d246765d51d009a6cf08784025430e9c5c29ad48766da9b5247c56ecc0815f`。
 
 ---
 

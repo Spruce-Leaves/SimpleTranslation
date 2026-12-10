@@ -131,7 +131,36 @@ namespace SimpleTranslation
 
         internal static bool TranslateInputPressed()
         {
-            return WasPressed(TranslateInput, KeyCode.F7);
+            if (WasPressed(TranslateInput, KeyCode.F7))
+            {
+                return true;
+            }
+
+            // The Rewired action can disappear when the game reloads its
+            // input data (e.g. after joining a server), so also accept the
+            // configured physical fallback key.
+            var key = ParseKeyCode(
+                SimpleTranslationPlugin.Settings != null
+                    ? SimpleTranslationPlugin.Settings.ReverseHotkey.Value
+                    : null);
+            return key != KeyCode.None && key != KeyCode.F7 && Input.GetKeyDown(key);
+        }
+
+        private static KeyCode ParseKeyCode(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return KeyCode.None;
+            }
+
+            try
+            {
+                return (KeyCode)Enum.Parse(typeof(KeyCode), name.Trim(), true);
+            }
+            catch
+            {
+                return KeyCode.None;
+            }
         }
 
         /// <summary>

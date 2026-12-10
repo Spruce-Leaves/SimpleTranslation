@@ -24,6 +24,7 @@ namespace SimpleTranslation
         public ConfigEntry<bool> LogRequests { get; }
         public ConfigEntry<string> Proxy { get; }
         public ConfigEntry<string> ReverseTargetLanguage { get; }
+        public ConfigEntry<string> ReverseHotkey { get; }
 
         public ConfigEntry<string> OpenAiBaseUrl { get; }
         public ConfigEntry<string> OpenAiApiKey { get; }
@@ -73,6 +74,7 @@ namespace SimpleTranslation
 
         public ConfigEntry<bool> OtherTranslationEnabled { get; }
         public ConfigEntry<bool> ServerDescriptionTranslation { get; }
+        public ConfigEntry<bool> MultiplayerSettingsTranslation { get; }
 
         public volatile bool ReloadRequested;
 
@@ -137,6 +139,11 @@ namespace SimpleTranslation
             ReverseTargetLanguage = config.Bind("Translation", "ReverseTargetLanguage", "en-US",
                 Label("反向翻译目标语言：输入框里按翻译键时，把文本翻译成该语言（如 en-US、zh-CN、ja）。",
                     "翻译接口", "反向翻译目标语言"));
+
+            ReverseHotkey = config.Bind("Translation", "ReverseHotkey", "F7",
+                Label("反向翻译的物理兜底键（Unity KeyCode 名称，如 F7、F6、F8）。"
+                    + "游戏内按键动作失效时用它；如果在 设置→按键→Other 里改过绑定，把这里改成同一个键。",
+                    "翻译接口", "反向翻译兜底键"));
 
             Proxy = config.Bind("Translation", "Proxy", "",
                 Label("可选：HTTP 代理地址，例如 http://127.0.0.1:7890（Clash 默认端口）。留空=跟随系统代理；"
@@ -274,6 +281,10 @@ namespace SimpleTranslation
             ServerDescriptionTranslation = config.Bind("OtherTranslation", "ServerDescription", true,
                 Label("在服务器浏览器的「服务器简介」标题旁显示翻译按钮；点一下切换原文/译文。",
                     "其他翻译", "服务器简介翻译按钮"));
+
+            MultiplayerSettingsTranslation = config.Bind("OtherTranslation", "MultiplayerSettings", true,
+                Label("飞行中「服务器设置」页：在服务器名称后显示翻译按钮，切换服务器名称/简介的译文。",
+                    "其他翻译", "服务器设置页翻译"));
 
 
             AttachReloadHandlers();

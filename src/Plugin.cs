@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.3.7";
+        public const string PluginVersion = "0.3.8";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -43,6 +43,7 @@ namespace SimpleTranslation
         private static readonly Harmony HarmonyInstance = new Harmony(PluginGuid);
 
         private float _nextMaintenance;
+        private float _nextChatCheck;
         private bool _fontChecked;
         private float _lastFrameTime;
 
@@ -93,6 +94,7 @@ namespace SimpleTranslation
                 NativeInputActions.Install(HarmonyInstance);
                 GravyBackendPatch.Install(HarmonyInstance);
                 ServerDescriptionTranslation.Install(HarmonyInstance);
+                MultiplayerSettingsTranslation.Install(HarmonyInstance);
             }
             catch (Exception ex)
             {
@@ -126,6 +128,13 @@ namespace SimpleTranslation
                 Translations.Pump(OnTranslationArrived);
                 NativeInputActions.Tick();
                 ServerDescriptionTranslation.Tick();
+                MultiplayerSettingsTranslation.Tick();
+
+                if (Time.unscaledTime >= _nextChatCheck)
+                {
+                    _nextChatCheck = Time.unscaledTime + 0.5f;
+                    ChatUi.EnsureAlive();
+                }
 
                 if (NativeInputActions.TranslateInputPressed())
                 {
@@ -162,6 +171,11 @@ namespace SimpleTranslation
                 // browser; consume them before the chat handlers so a failure
                 // does not register a phantom chat retry state.
                 if (ServerDescriptionTranslation.TryAccept(result))
+                {
+                    return;
+                }
+
+                if (MultiplayerSettingsTranslation.TryAccept(result))
                 {
                     return;
                 }
@@ -214,6 +228,7 @@ namespace SimpleTranslation
             try
             {
                 ServerDescriptionTranslation.Shutdown();
+                MultiplayerSettingsTranslation.Shutdown();
             }
             catch
             {

@@ -46,6 +46,11 @@ namespace SimpleTranslation
                 "_descriptionText",
                 BindingFlags.Instance | BindingFlags.NonPublic);
 
+        private static readonly FieldInfo ListControlField =
+            typeof(ServerBrowserDialogScript).GetField(
+                "_listControl",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+
         private static ServerBrowserDialogScript _dialog;
         private static TextWidget _descriptionWidget;
         private static TMP_Text _descriptionText;
@@ -53,8 +58,14 @@ namespace SimpleTranslation
 
         private static RectTransform _buttonRoot;
         private static Image _buttonIcon;
-        private static Sprite _iconSprite;
         private static Canvas _canvas;
+
+        private static PropertyInfo _selectedItemProperty;
+        private static PropertyInfo _selectedNameProperty;
+        private static TMP_Text _nameText;
+        private static string _nameOriginal;
+        private static string _nameTranslation;
+        private static string _pendingName;
 
         private static float _nextScan;
         private static float _nextTextSync;
@@ -118,9 +129,12 @@ namespace SimpleTranslation
                 return false;
             }
 
-            var isPending = !string.IsNullOrEmpty(_pendingOriginal) &&
-                            string.Equals(result.Original, _pendingOriginal, StringComparison.Ordinal);
-            if (!isPending)
+            var isName = !string.IsNullOrEmpty(_pendingName) &&
+                         string.Equals(result.Original, _pendingName, StringComparison.Ordinal);
+            var isDescription = !string.IsNullOrEmpty(_pendingOriginal) &&
+                                string.Equals(
+                                    result.Original, _pendingOriginal, StringComparison.Ordinal);
+            if (!isName && !isDescription)
             {
                 // Late result for a server that is no longer selected: consume
                 // it without applying, so it does not leak into the chat path.
@@ -133,16 +147,45 @@ namespace SimpleTranslation
                 return index >= 0;
             }
 
-            _pendingOriginal = null;
-            Abandoned.Remove(result.Original);
+            if (isName)
+            {
+                _pendingName = null;
+            }
+            else
+            {
+                _pendingOriginal = null;
+                Abandoned.Remove(result.Original);
+            }
 
             if (result.IsFailure)
             {
-                _translation = null;
+                if (isName)
+                {
+                    _nameTranslation = null;
+                }
+                else
+                {
+                    _translation = null;
+                }
+
                 _errorUntil = Time.unscaledTime + 3f;
                 RestoreOriginal();
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "server description: translate failed: " + result.Error);
+                return true;
+            }
+
+            if (isName)
+            {
+                _nameTranslation = result.Translation;
+                SimpleTranslationPlugin.DebugLog(
+                    "server description name: [" + result.Original + "] => ["
+                    + result.Translation + "]");
+                if (_translate)
+                {
+                    EnsureNameShown();
+                }
+
                 return true;
             }
 
@@ -233,6 +276,10 @@ namespace SimpleTranslation
             _original = null;
             _translation = null;
             _pendingOriginal = null;
+            _nameText = null;
+            _nameOriginal = null;
+            _nameTranslation = null;
+            _pendingName = null;
             _translate = false;
             Abandoned.Clear();
             ResetDialog();
@@ -311,6 +358,10 @@ namespace SimpleTranslation
             _buttonRoot = null;
             _buttonIcon = null;
             _canvas = null;
+            _nameText = null;
+            _nameOriginal = null;
+            _nameTranslation = null;
+            _pendingName = null;
             _nextTitleRescan = 0f;
         }
 
@@ -449,6 +500,8 @@ namespace SimpleTranslation
 
         private static void SyncText()
         {
+            SyncName();
+
             // Compare the game's own RichText, not the visible TMP text: after
             // a translation the visible text is ours, so comparing it made a
             // different server's description look unchanged and kept the old
@@ -548,6 +601,15 @@ namespace SimpleTranslation
                     StartTranslate();
                 }
 
+                if (!string.IsNullOrEmpty(_nameTranslation))
+                {
+                    EnsureNameShown();
+                }
+                else
+                {
+                    StartName();
+                }
+
                 SimpleTranslationPlugin.DebugLog("server description: translate on");
             }
             else
@@ -560,6 +622,8 @@ namespace SimpleTranslation
         private static void RestoreOriginal()
         {
             _translate = false;
+            RestoreName();
+
             if (_descriptionText == null || string.IsNullOrEmpty(_original))
             {
                 return;
@@ -568,6 +632,285 @@ namespace SimpleTranslation
             if (ReadText() != _original)
             {
                 SetText(_original);
+            }
+        }
+
+        private static void SyncName()
+        {
+            var name = ReadSelectedName();
+            if (string.IsNullOrEmpty(name))
+            {
+                return;
+            }
+
+            if (!string.Equals(name, _nameOriginal, StringComparison.Ordinal))
+            {
+                _nameOriginal = name;
+                _nameTranslation = null;
+                _pendingName = null;
+                if (_translate)
+                {
+                    StartName();
+                }
+            }
+
+            EnsureNameShown();
+        }
+
+        private static void StartName()
+        {
+            if (string.IsNullOrWhiteSpace(_nameOriginal))
+            {
+                return;
+            }
+
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null)
+            {
+                return;
+            }
+
+            if (translations.TryGet(_nameOriginal, out var cached) &&
+                !string.IsNullOrWhiteSpace(cached))
+            {
+                _nameTranslation = cached;
+                EnsureNameShown();
+                return;
+            }
+
+            _pendingName = _nameOriginal;
+            translations.Enqueue(_nameOriginal);
+        }
+
+        private static void EnsureNameShown()
+        {
+            if (!_translate || string.IsNullOrEmpty(_nameTranslation))
+            {
+                return;
+            }
+
+            if (_nameText == null || _nameText.gameObject == null ||
+                !_nameText.gameObject.activeInHierarchy)
+            {
+                _nameText = FindNameText(_nameOriginal);
+            }
+
+            if (_nameText == null)
+            {
+                return;
+            }
+
+            // The list recycles row widgets while scrolling; if this widget now
+            // shows a different server, do not paint the translation over it.
+            var current = _nameText.text;
+            if (!string.Equals(current, _nameOriginal, StringComparison.Ordinal) &&
+                !string.Equals(current, _nameTranslation, StringComparison.Ordinal))
+            {
+                _nameText = FindNameText(_nameOriginal);
+                if (_nameText == null)
+                {
+                    return;
+                }
+            }
+
+            if (_nameText.text != _nameTranslation)
+            {
+                WriteNameText(_nameTranslation);
+            }
+        }
+
+        private static void RestoreName()
+        {
+            if (string.IsNullOrEmpty(_nameOriginal))
+            {
+                return;
+            }
+
+            if (_nameText == null || _nameText.gameObject == null ||
+                !_nameText.gameObject.activeInHierarchy)
+            {
+                _nameText = FindNameText(_nameOriginal);
+            }
+
+            if (_nameText == null)
+            {
+                return;
+            }
+
+            var current = _nameText.text;
+            if (current == _nameOriginal)
+            {
+                return;
+            }
+
+            if (!string.Equals(current, _nameTranslation, StringComparison.Ordinal))
+            {
+                _nameText = FindNameText(_nameOriginal);
+                if (_nameText == null)
+                {
+                    return;
+                }
+            }
+
+            if (_nameText.text != _nameOriginal)
+            {
+                WriteNameText(_nameOriginal);
+            }
+        }
+
+        /// <summary>
+        /// Name of the selected server, read from ListControl&lt;LobbyData&gt;.
+        /// This is the game's own data (the list row text may currently show a
+        /// translation), so it is also the identity used to reset the name
+        /// translation when the selection changes.
+        /// </summary>
+        private static string ReadSelectedName()
+        {
+            try
+            {
+                var list = ListControlField?.GetValue(_dialog);
+                if (list == null)
+                {
+                    return null;
+                }
+
+                var listType = list.GetType();
+                if (_selectedItemProperty == null ||
+                    _selectedItemProperty.DeclaringType != listType)
+                {
+                    _selectedItemProperty = listType.GetProperty("SelectedItem");
+                }
+
+                var item = _selectedItemProperty?.GetValue(list);
+                if (item == null)
+                {
+                    return null;
+                }
+
+                var itemType = item.GetType();
+                if (_selectedNameProperty == null ||
+                    _selectedNameProperty.DeclaringType != itemType)
+                {
+                    _selectedNameProperty = itemType.GetProperty("Name");
+                }
+
+                return _selectedNameProperty?.GetValue(item) as string;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static TMP_Text FindNameText(string name)
+        {
+            if (string.IsNullOrEmpty(name) || _dialog == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var list = ListControlField?.GetValue(_dialog);
+                if (list == null)
+                {
+                    return null;
+                }
+
+                var rectProperty = list.GetType().GetProperty("Rect");
+                var rect = rectProperty?.GetValue(list) as RectTransform;
+                if (rect == null)
+                {
+                    return null;
+                }
+
+                var all = rect.GetComponentsInChildren<TMP_Text>(true);
+                TMP_Text fallback = null;
+                for (var i = 0; i < all.Length; i++)
+                {
+                    var tmp = all[i];
+                    if (tmp == null || tmp == _descriptionText || tmp == _titleText ||
+                        !tmp.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    var text = tmp.text;
+                    var matchesOriginal = string.Equals(
+                        text, name, StringComparison.Ordinal);
+                    var matchesTranslation = !string.IsNullOrEmpty(_nameTranslation) &&
+                                             string.Equals(
+                                                 text, _nameTranslation, StringComparison.Ordinal);
+                    if (!matchesOriginal && !matchesTranslation)
+                    {
+                        continue;
+                    }
+
+                    if (IsSelectedRow(tmp.transform, rect))
+                    {
+                        return tmp;
+                    }
+
+                    if (fallback == null)
+                    {
+                        fallback = tmp;
+                    }
+                }
+
+                return fallback;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: name lookup failed: " + ex);
+                return null;
+            }
+        }
+
+        private static bool IsSelectedRow(Transform node, RectTransform listRoot)
+        {
+            while (node != null)
+            {
+                var widget = node.GetComponent<Widget>();
+                if (widget != null && widget.IsSelected)
+                {
+                    return true;
+                }
+
+                if (node == listRoot)
+                {
+                    break;
+                }
+
+                node = node.parent;
+            }
+
+            return false;
+        }
+
+        private static void WriteNameText(string text)
+        {
+            if (_nameText == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var widget = _nameText.GetComponent<TextWidget>();
+                if (widget != null)
+                {
+                    widget.Text = text;
+                }
+                else
+                {
+                    _nameText.text = text;
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: setting name failed: " + ex);
             }
         }
 
@@ -785,100 +1128,7 @@ namespace SimpleTranslation
 
         private static Sprite LoadIcon()
         {
-            if (_iconSprite != null)
-            {
-                return _iconSprite;
-            }
-
-            try
-            {
-                var assembly = typeof(SimpleTranslationPlugin).Assembly;
-                using (var stream = assembly.GetManifestResourceStream(IconResource))
-                {
-                    if (stream == null)
-                    {
-                        SimpleTranslationPlugin.Log?.LogWarning(
-                            "server description: icon resource not found: " + IconResource);
-                        return null;
-                    }
-
-                    var bytes = new byte[stream.Length];
-                    var read = 0;
-                    while (read < bytes.Length)
-                    {
-                        var count = stream.Read(bytes, read, bytes.Length - read);
-                        if (count <= 0)
-                        {
-                            break;
-                        }
-
-                        read += count;
-                    }
-
-                    var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    texture.name = "SimpleTranslationTranslationIcon";
-                    if (!texture.LoadImage(bytes))
-                    {
-                        SimpleTranslationPlugin.Log?.LogWarning(
-                            "server description: icon PNG could not be decoded");
-                        return null;
-                    }
-
-                    // The source art is pure black. Image.color multiplies, so
-                    // tinting alone would stay black; rewrite the pixels to a
-                    // bright grey and keep the antialiased alpha channel.
-                    // The 1200x1200 canvas has wide transparent margins, so
-                    // also crop the sprite to the alpha bounding box: otherwise
-                    // the visible glyph is only ~60% of the icon size.
-                    var pixels = texture.GetPixels32();
-                    var width = texture.width;
-                    var height = texture.height;
-                    var minX = width;
-                    var minY = height;
-                    var maxX = -1;
-                    var maxY = -1;
-                    for (var i = 0; i < pixels.Length; i++)
-                    {
-                        var alpha = pixels[i].a;
-                        if (alpha > 8)
-                        {
-                            var x = i % width;
-                            var y = i / width;
-                            if (x < minX) minX = x;
-                            if (x > maxX) maxX = x;
-                            if (y < minY) minY = y;
-                            if (y > maxY) maxY = y;
-                        }
-
-                        pixels[i] = new Color32(222, 222, 222, alpha);
-                    }
-
-                    texture.SetPixels32(pixels);
-                    texture.Apply(false, false);
-
-                    var spriteRect = new Rect(0f, 0f, width, height);
-                    if (maxX >= minX && maxY >= minY)
-                    {
-                        spriteRect = new Rect(
-                            minX, minY, maxX - minX + 1, maxY - minY + 1);
-                    }
-
-                    _iconSprite = Sprite.Create(
-                        texture,
-                        spriteRect,
-                        new Vector2(0.5f, 0.5f),
-                        100f);
-                    _iconSprite.name = "SimpleTranslationTranslationIcon";
-                }
-            }
-            catch (Exception ex)
-            {
-                SimpleTranslationPlugin.Log?.LogWarning(
-                    "server description: icon load failed: " + ex);
-                return null;
-            }
-
-            return _iconSprite;
+            return TranslationIcon.Get();
         }
 
         // --------------------------------------------------------------- patch

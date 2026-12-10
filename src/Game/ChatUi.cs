@@ -474,6 +474,7 @@ namespace SimpleTranslation
             var text = ReadInput();
             if (string.IsNullOrWhiteSpace(text))
             {
+                SimpleTranslationPlugin.DebugLog("reverse translate: input is empty");
                 return;
             }
 
@@ -487,6 +488,42 @@ namespace SimpleTranslation
             if (_label != null)
             {
                 _label.text = ShortLanguage();
+            }
+        }
+
+        /// <summary>
+        /// Re-resolves the chat script after a scene change rebuilt the chat
+        /// bar. The cached script (and the language button) can be destroyed
+        /// without a new OnWidgetInitialized, which made the reverse hotkey and
+        /// the language menu silently stop working mid-session.
+        /// </summary>
+        public static void EnsureAlive()
+        {
+            if (_script != null && _script.Widget != null)
+            {
+                return;
+            }
+
+            try
+            {
+                var all = Resources.FindObjectsOfTypeAll<MultiplayerChatScript>();
+                for (var i = 0; i < all.Length; i++)
+                {
+                    var script = all[i];
+                    if (script != null && script.Widget != null &&
+                        script.gameObject.activeInHierarchy)
+                    {
+                        SimpleTranslationPlugin.DebugLog(
+                            "chat ui: re-installing on a rebuilt chat bar");
+                        Install(script);
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "chat ui: alive check failed: " + ex);
             }
         }
 
@@ -707,7 +744,11 @@ namespace SimpleTranslation
 
             var world = rect.position;
             var screen = RectTransformUtility.WorldToScreenPoint(null, world);
-            return new Vector2(screen.x, Screen.height - screen.y); // IMGUI is top-left origin
+            // IMGUI is top-left origin; clamp so a stale button rect can never
+            // place the native panel off screen.
+            return new Vector2(
+                Mathf.Clamp(screen.x, 60f, Screen.width - 60f),
+                Mathf.Clamp(Screen.height - screen.y, 60f, Screen.height - 60f));
         }
 
         private static Sprite CreateCircleSprite()

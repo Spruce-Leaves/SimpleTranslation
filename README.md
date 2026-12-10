@@ -250,23 +250,33 @@ ResponsePath = "data.translations.0.text"
 - `Body` 支持 `{text}`、`{text_json}`（JSON 转义）、`{source}`、`{target}`。
 - `ResponsePath` 是 `JToken.SelectToken` 路径；留空表示响应体本身就是译文。
 
-### 3.11 其他翻译（服务器简介）
+### 3.11 其他翻译（服务器简介/名称/设置页）
 
 服务器浏览器（多人菜单 → 服务器列表）右侧的「服务器简介」面板里，标题栏右端会多出一个
 半透明的方形按钮（图标为亮灰色翻译标志）：
 
-- 点一下 → 把当前选中服务器的简介翻译成 `General/TargetLanguage` 并替换原文显示；
-- 再点一下 → 还原原文；
+- 点一下 → 把当前选中服务器的**简介**和**列表中的服务器名称**一起翻译成
+  `General/TargetLanguage` 并替换原文显示；
+- 再点一下 → 两处都还原原文；
 - 翻译请求复用聊天栏的后端、缓存、超时与代理设置；失败时按钮短暂变红，再点一次重试；
-- 服务器简介为空、面板未打开或配置关闭时按钮自动隐藏；
-- 切换服务器后，若翻译仍处于开启状态，会自动翻译新服务器的简介。
+- 简介/名称/面板未打开或配置关闭时按钮自动隐藏；
+- 切换服务器后，若翻译仍处于开启状态，会自动翻译新服务器的名称和简介；
+- 滚动/刷新服务器列表后，选中行的名称译文会自动重新应用。
+
+飞行中打开「服务器设置」页（多人游戏内的设置）时，`Server Name` 文字右侧也会出现同样的
+翻译按钮：一次切换**服务器名称**和**服务器简介输入框**的译文；显示译文时点击描述输入框
+再点别处，不会把译文保存成服务器简介。
 
 配置（GravyMenu → 简单翻译 → **其他翻译**）：
 
 | 配置 | 默认 | 说明 |
 |---|---|---|
 | `OtherTranslation/Enabled` | `true` | 聊天栏以外的界面翻译总开关 |
-| `OtherTranslation/ServerDescription` | `true` | 是否在服务器简介标题旁显示翻译按钮 |
+| `OtherTranslation/ServerDescription` | `true` | 服务器浏览器的简介/名称翻译按钮 |
+| `OtherTranslation/MultiplayerSettings` | `true` | 飞行中「服务器设置」页的名称/简介翻译按钮 |
+
+反向翻译相关：若游戏内按键动作在加入服务器后失效，`Translation/ReverseHotkey`
+（默认 `F7`）是物理兜底键；在 设置→按键→Other 里改过绑定，就把这里改成同一个键。
 
 ---
 
@@ -329,7 +339,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.3.7 loaded.
+   SimpleTranslation 0.3.8 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
