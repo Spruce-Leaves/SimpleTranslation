@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.3.4**，构建 `b8a581ef`（207,872 字节）。
-> HANDOFF 最后修订：2026-12（0.3.4：服务器浏览器服务器简介翻译）。
+> 最新：版本 **0.3.5**，构建 `e93a7973`（208,384 字节）。
+> HANDOFF 最后修订：2026-12（0.3.5：修服务器简介译文串到别的服务器）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -350,22 +350,28 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     本插件**不做规避**（用户决定）；给汉化插件的反馈见 `tempTest/ISSUE_SP2Chinese.md`。
     `GravyMenuFast`/`GravyMenuFork` 是反编译改的（侵权、效果不佳），不要用。
     0.3.3 的 `frame stall XXXXms` 日志可用于验证。
-28. **服务器简介翻译（0.3.4）的三个坑**：
+28. **服务器简介翻译（0.3.4/0.3.5）的四个坑**：
     1. **标题定位不能按文本匹配**：SP2Chinese 会把 `Server Description` 汉化，所以
        `FindTitle` 从简介文本向上走，取第一个“当前分支之外”的 TMP 标签（header），
        与文字无关；行容器里只有标题一个 TMP，命中稳定。
     2. **图标不能只改 `Image.color`**：`res/Translation.png` 的 RGB 是纯黑（调色板 P），
        `Image.color` 是乘色，改成亮灰仍然是黑。必须 `LoadImage → GetPixels32` 把 RGB
        统一写成 222，保留 alpha（边缘抗锯齿），再 `SetPixels32/Apply`。
-    3. **游戏会重写简介原文**：`UpdateSelectedStatus` 每次选中/刷新都会重新设置
-       `_descriptionText.Text`，只写一次译文会被覆盖。用 Postfix 在它之后立即写回译文，
-       且只在“当前文本 == 该译文的原文”时才写（否则会把 A 服务器的译文盖到刚切到的 B 上）；
-       `SyncText` 每 0.15s 兜底处理切换服务器/未 patch 的更新路径。翻译请求仍在飞时切换
-       服务器，结果按 `_pendingOriginal` 丢弃，不写回。
+    3. **游戏会重写简介原文**：`UpdateSelectedStatus` 用 **`_descriptionText.RichText`**
+       （不是 `Text`）设置完整简介（Game Version + Settings + Description），并在开头先
+       清空。只写一次译文会被覆盖 → Postfix 里立即 `SyncText()` 写回。
+    4. **判断“换服务器”必须用 `RichText`，不能用 TMP/`Text`**：`RichText` 存在
+       `TextWidget._richText` 字段里，只有游戏的 `set_RichText` 会改它；我们的
+       `Text` 写入只改 `_text`/TMP.text。0.3.4 用可见文本比较，切到 B 后若游戏因
+       `_richText` 未变而跳过刷新，TMP 仍显示 A 的译文 → `SyncText` 认为“没变化”，
+       A 译文就留在 B 上（用户实测的串服务器）。0.3.5 改为 `ReadOriginalText()` 读
+       `RichText`：它变化即新服务器 → 清 `_translation` 并重译；`TryAccept` 也用它
+       校验迟到结果；被放弃的旧原文放进 `Abandoned`（≤16 条），结果到达时消费但不应用，
+       避免失败状态漏进聊天栏。
 
 ---
 
-## 6. 待实机验证（0.3.4）
+## 6. 待实机验证（0.3.5）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -400,11 +406,12 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 17. 打开本插件 tab 时日志应出现 `frame stall XXXXms`（0.3.3 新增），用它的数值和前后日志
     确认 14.21s 落在 GravyMenu 构建的那一帧（本插件此时没有任何 patch/控件创建）。
     若报 HTTP 4xx/非 JSON，抓 `IndexTranslate HTTP …` 原文看是否被 WAF 拦。
-18. 服务器简介（0.3.4）：打开服务器浏览器选中带简介的服务器，标题 `Server Description`
-    右侧出现亮灰方形按钮；点一下简介变译文（其余内容/换行保留），再点还原；切换服务器
-    后按钮不遮挡标题文字、译文不串到新服务器；翻译在飞时切服务器不应把旧译文写过去；
-    失败时按钮变红、再点重试；`OtherTranslation/ServerDescription=false` 时按钮消失且
-    简介回到原文；日志出现 `server description: patched …`（Debug）与
+18. 服务器简介（0.3.5）：打开服务器浏览器选中带简介的服务器，标题 `Server Description`
+    右侧出现亮灰方形按钮；点一下简介变译文（其余内容/换行保留），再点还原；**重点复测
+    0.3.4 的串服问题：翻译 A 后依次点选多个描述明显不同的服务器，每个都应显示自己的
+    简介/译文，绝不能显示上一台的译文**；再快速来回切换、在请求未返回时切换，也不串；
+    按钮不遮挡标题文字；失败时按钮变红、再点重试；`OtherTranslation/ServerDescription=false`
+    时按钮消失且简介回到原文；日志出现 `server description: patched …`（Debug）与
     `server description: […] => […]`。
 
 ---
@@ -466,17 +473,19 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.3.1` / `7758ba90` | 修 0.2.8 起的回归：`FindType` 短名回退（Game.dll 优先），`ChatMessage`/`ChatMessageEventArgs` 重新解析成功，所有后端恢复翻译 |
 | `0.3.2` / `f161813d` | 修点击分组标题误开下拉：label 精确匹配（排除 tooltip 描述）、行容器按高度选、点击时总是重扫行 rect |
 | `0.3.3` / `104c4def` | 误触发改为**只认 label 自身 rect**（折叠 section 不再把 header 算进去）、跳过未激活节点；新增 `frame stall Xms` 帧卡顿日志（定位 14.21s） |
-| `0.3.4` / `b8a581ef` | 新增服务器浏览器**服务器简介翻译**：标题旁亮灰方形按钮（`res/Translation.png` 嵌入、像素染 222 灰）、点击切换原文/译文、`UpdateSelectedStatus` Postfix 防覆盖、切换服务器不串译文；新增「其他翻译」配置组（最新） |
+| `0.3.4` / `b8a581ef` | 新增服务器浏览器**服务器简介翻译**：标题旁亮灰方形按钮（`res/Translation.png` 嵌入、像素染 222 灰）、点击切换原文/译文、`UpdateSelectedStatus` Postfix 防覆盖；新增「其他翻译」配置组 |
+| `0.3.5` / `e93a7973` | 修 0.3.4 的串服务器：**用 `TextWidget.RichText`（游戏写入的原始字段）判断服务器/描述变化**，不再比较被译文覆盖的 TMP 文本；迟到结果按 RichText 丢弃并消费（不污染聊天状态）（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，207,872 字节，
-SHA256 `b8a581ef0a52dc5469705115b6c97d7cce7b8a1eb7d25476b3a96231a75031ea`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，208,384 字节，
+SHA256 `e93a7973e00a027eb18d1f9593811265f120cce122ee1bfca7d7234a8f486beb`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.3.4，重点：服务器简介按钮位置/亮灰图标/点击切换/失败变红；
-   翻译在飞时切服务器不串译文；`OtherTranslation` 两个开关；
+1. 按第 6 节实机验证 0.3.5，重点：**翻译 A 后切到简介不同的 B，B 不得显示 A 的译文**
+   （0.3.4 的回归，0.3.5 改用 `RichText` 判断）；服务器简介按钮位置/亮灰图标/点击切换/
+   失败变红；翻译在飞时切服务器不串译文；`OtherTranslation` 两个开关；
    折叠状态下点分组标题不再弹下拉；`frame stall` 日志落在哪一帧；
    `chat reflection ready (ChatMessage=True)`；GravyMenu 页是否**彻底不卡**；
    点「翻译后端」行开下拉、Spinner 值是否被回滚；右下角三角是否只剩框内部分；

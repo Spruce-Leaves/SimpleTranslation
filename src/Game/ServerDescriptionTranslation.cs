@@ -1,5 +1,5 @@
 ﻿using System;
-using System.IO;
+using System.Collections.Generic;
 using System.Reflection;
 using Assets.Scripts.UI.Dialogs;
 using HarmonyLib;
@@ -64,9 +64,6 @@ namespace SimpleTranslation
         /// <summary>Button state: false = original description, true = translation.</summary>
         private static bool _translate;
 
-        /// <summary>Last text seen on the widget (original or the translation we wrote).</summary>
-        private static string _observed;
-
         /// <summary>Original description of the currently selected server.</summary>
         private static string _original;
 
@@ -75,6 +72,13 @@ namespace SimpleTranslation
 
         /// <summary>Original text handed to the translation service and not answered yet.</summary>
         private static string _pendingOriginal;
+
+        /// <summary>
+        /// Results that belong to descriptions we are no longer showing. They
+        /// still have to be consumed so the chat handlers never mistake them
+        /// for chat messages (a failure would register a phantom chat state).
+        /// </summary>
+        private static readonly List<string> Abandoned = new List<string>();
 
         public static void Install(Harmony harmony)
         {
@@ -109,13 +113,28 @@ namespace SimpleTranslation
         /// </summary>
         public static bool TryAccept(TranslationResult result)
         {
-            if (result.IsReverse || string.IsNullOrEmpty(_pendingOriginal) ||
-                !string.Equals(result.Original, _pendingOriginal, StringComparison.Ordinal))
+            if (result.IsReverse)
             {
                 return false;
             }
 
+            var isPending = !string.IsNullOrEmpty(_pendingOriginal) &&
+                            string.Equals(result.Original, _pendingOriginal, StringComparison.Ordinal);
+            if (!isPending)
+            {
+                // Late result for a server that is no longer selected: consume
+                // it without applying, so it does not leak into the chat path.
+                var index = Abandoned.IndexOf(result.Original);
+                if (index >= 0)
+                {
+                    Abandoned.RemoveAt(index);
+                }
+
+                return index >= 0;
+            }
+
             _pendingOriginal = null;
+            Abandoned.Remove(result.Original);
 
             if (result.IsFailure)
             {
@@ -132,13 +151,13 @@ namespace SimpleTranslation
                 "server description: [" + result.Original + "] => [" + result.Translation + "]");
 
             // The player may have selected another server while the request was
-            // in flight. Only write the translation back when the widget still
-            // shows the text it was requested for; otherwise the next SyncText
-            // would stamp server A's translation onto server B's description.
-            var current = ReadText();
-            var stillSame = string.Equals(current, result.Original, StringComparison.Ordinal) ||
-                            string.Equals(current, _observed, StringComparison.Ordinal);
-            if (_translate && stillSame && current != _translation)
+            // in flight. Compare against the game's own RichText (which our
+            // Text writes never touch) instead of the visible TMP text, so a
+            // translation that arrives late is never stamped onto a different
+            // server whose description is currently on screen.
+            var stillSame = string.Equals(
+                ReadOriginalText(), result.Original, StringComparison.Ordinal);
+            if (_translate && stillSame && ReadText() != _translation)
             {
                 SetText(_translation);
             }
@@ -211,6 +230,11 @@ namespace SimpleTranslation
             _buttonIcon = null;
             _canvas = null;
             _titleText = null;
+            _original = null;
+            _translation = null;
+            _pendingOriginal = null;
+            _translate = false;
+            Abandoned.Clear();
             ResetDialog();
         }
 
@@ -365,6 +389,35 @@ namespace SimpleTranslation
             }
         }
 
+        /// <summary>
+        /// The description as the game last wrote it. TextWidget.RichText is
+        /// stored in its own field (the game's set_RichText writes both that
+        /// field and the TMP text); our translation is written through
+        /// TextWidget.Text, which only updates TMP.text. Reading RichText is
+        /// therefore the only reliable way to tell "same server refreshed"
+        /// from "another server selected" while a translation is on screen.
+        /// </summary>
+        private static string ReadOriginalText()
+        {
+            try
+            {
+                if (_descriptionWidget != null)
+                {
+                    var rich = _descriptionWidget.RichText;
+                    if (!string.IsNullOrEmpty(rich))
+                    {
+                        return rich;
+                    }
+                }
+            }
+            catch
+            {
+                // fall through to the visible text
+            }
+
+            return ReadText();
+        }
+
         private static void SetText(string text)
         {
             if (_descriptionText == null)
@@ -384,7 +437,6 @@ namespace SimpleTranslation
                     _descriptionText.text = text;
                 }
 
-                _observed = text;
             }
             catch (Exception ex)
             {
@@ -397,35 +449,44 @@ namespace SimpleTranslation
 
         private static void SyncText()
         {
-            var text = ReadText();
-            if (string.IsNullOrEmpty(text))
+            // Compare the game's own RichText, not the visible TMP text: after
+            // a translation the visible text is ours, so comparing it made a
+            // different server's description look unchanged and kept the old
+            // translation on screen.
+            var original = ReadOriginalText();
+            if (string.IsNullOrEmpty(original))
             {
-                _observed = string.Empty;
                 HideButton();
                 return;
             }
 
-            if (string.Equals(text, _observed, StringComparison.Ordinal))
+            if (string.Equals(original, _original, StringComparison.Ordinal))
             {
+                // Same server (or the game repainted the same description).
+                // Make sure the translation, when enabled, is what is shown.
+                if (_translate && !string.IsNullOrEmpty(_translation) &&
+                    ReadText() != _translation)
+                {
+                    SetText(_translation);
+                }
+
                 return;
             }
 
-            // The game rewrote the original text while we were showing the
-            // translation (UpdateSelectedStatus / a panel refresh). Put the
-            // translation back immediately instead of starting a new request.
-            if (_translate && !string.IsNullOrEmpty(_translation) &&
-                string.Equals(text, _original, StringComparison.Ordinal))
-            {
-                SetText(_translation);
-                return;
-            }
-
-            // The text is a new server description (or our own write raced the
-            // interval): reset the state and translate when the mode is on.
-            _observed = text;
-            _original = text;
+            // A new description: another server was selected, or the game
+            // replaced the text. Reset the per-server translation state.
+            _original = original;
             _translation = null;
-            _pendingOriginal = null;
+            if (!string.IsNullOrEmpty(_pendingOriginal))
+            {
+                Abandoned.Add(_pendingOriginal);
+                if (Abandoned.Count > 16)
+                {
+                    Abandoned.RemoveAt(0);
+                }
+
+                _pendingOriginal = null;
+            }
 
             if (_translate)
             {
@@ -803,29 +864,17 @@ namespace SimpleTranslation
                     AdoptDialog(dialog);
                 }
 
-                if (!_translate || string.IsNullOrEmpty(_translation))
-                {
-                    return;
-                }
-
                 if (!EnsureDescription())
                 {
                     return;
                 }
 
-                // Do not paste the previous server's translation over a newly
-                // selected server: only rewrite the text when the widget still
-                // holds the original this translation belongs to.
-                var current = ReadText();
-                if (string.Equals(current, _translation, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                if (string.Equals(current, _original, StringComparison.Ordinal))
-                {
-                    SetText(_translation);
-                }
+                // The game just repainted the description. SyncText compares
+                // RichText (the game's own copy), so a selection change resets
+                // the old translation immediately instead of leaving server A's
+                // text on server B, and the same-server repaint restores the
+                // translation right away (no 0.15s flash of the original).
+                SyncText();
             }
             catch
             {
