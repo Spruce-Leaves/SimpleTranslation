@@ -30,7 +30,7 @@ namespace SimpleTranslation
     {
         private const float ButtonSize = 26f;
         private const float IconSize = 20f;
-        private const float RingDiameter = IconSize + 12f;
+        private const float RingDiameter = IconSize + 22f;
         private const float ScanInterval = 1f;
 
         private static readonly Color IconOn = new Color(1f, 1f, 1f, 1f);

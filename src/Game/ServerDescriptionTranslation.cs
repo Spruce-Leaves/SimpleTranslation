@@ -35,6 +35,7 @@ namespace SimpleTranslation
         private const float TitleRescanInterval = 1f;
         private const float ButtonSize = 52f;
         private const float IconSize = 40f;
+        private const float RingDiameter = IconSize + 22f;
 
         private static readonly Color IconOn = new Color(1f, 1f, 1f, 1f);
         private static readonly Color IconHover = new Color(0.92f, 0.92f, 0.92f, 0.95f);
@@ -63,6 +64,9 @@ namespace SimpleTranslation
         private static PropertyInfo _selectedItemProperty;
         private static PropertyInfo _selectedNameProperty;
         private static TMP_Text _nameText;
+        private static Widget _nameRowWidget;
+        private static object _hookedList;
+        private static Delegate _originalCreateListItem;
         private static string _nameOriginal;
         private static string _nameTranslation;
         private static string _pendingName;
@@ -198,7 +202,7 @@ namespace SimpleTranslation
 
                 _errorUntil = Time.unscaledTime + 3f;
                 RestoreOriginal();
-                TranslationRing.ShowFailure(_buttonRoot, ButtonSize, result.Error);
+                TranslationRing.ShowFailure(_buttonRoot, RingDiameter, result.Error);
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "server description: translate failed: " + result.Error);
                 return true;
@@ -310,6 +314,8 @@ namespace SimpleTranslation
                     return;
                 }
 
+                EnsureListHook();
+
                 if (Time.unscaledTime >= _nextTextSync)
                 {
                     _nextTextSync = Time.unscaledTime + TextSyncInterval;
@@ -358,6 +364,7 @@ namespace SimpleTranslation
             _pendingName = null;
             _translate = false;
             Abandoned.Clear();
+            RestoreListHook();
             TranslationRing.ClearAll();
             ResetDialog();
         }
@@ -653,7 +660,7 @@ namespace SimpleTranslation
             SimpleTranslationPlugin.DebugLog(
                 "server description: enqueue '" + _original + "'");
             translations.Enqueue(_original);
-            TranslationRing.ShowSpinner(_buttonRoot, ButtonSize);
+            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter);
         }
 
         private static void Toggle()
@@ -737,6 +744,7 @@ namespace SimpleTranslation
                     _original = null;
                     _translation = null;
                     _pendingOriginal = null;
+                    _nameRowWidget = null;
                 }
 
                 if (_translate)
@@ -771,12 +779,18 @@ namespace SimpleTranslation
 
             _pendingName = _nameOriginal;
             translations.Enqueue(_nameOriginal);
-            TranslationRing.ShowSpinner(_buttonRoot, ButtonSize);
+            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter);
         }
 
         private static void EnsureNameShown()
         {
             if (!_translate || string.IsNullOrEmpty(_nameTranslation))
+            {
+                return;
+            }
+
+            if (_nameRowWidget != null && _nameRowWidget.Rect != null &&
+                ApplyNameToWidget(_nameRowWidget, _nameOriginal))
             {
                 return;
             }
@@ -983,6 +997,220 @@ namespace SimpleTranslation
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// ListControl calls CreateListItem for every row on each repaint and
+        /// that delegate is what writes the row's name text. Wrapping it lets
+        /// us substitute the translation at the exact moment the row is built,
+        /// instead of racing the list from Update/LateUpdate. The row widget of
+        /// the selected server is also remembered so a translation that arrives
+        /// later can be written straight into that row.
+        /// </summary>
+        private static void EnsureListHook()
+        {
+            if (_dialog == null)
+            {
+                return;
+            }
+
+            var list = ListControlField?.GetValue(_dialog);
+            if (list == null)
+            {
+                return;
+            }
+
+            if (ReferenceEquals(_hookedList, list) && _originalCreateListItem != null)
+            {
+                return;
+            }
+
+            try
+            {
+                var property = list.GetType().GetProperty("CreateListItem");
+                if (property == null)
+                {
+                    return;
+                }
+
+                var current = property.GetValue(list) as Delegate;
+                if (current == null)
+                {
+                    return;
+                }
+
+                var delegateType = property.PropertyType;
+                var arguments = delegateType.IsGenericType
+                    ? delegateType.GetGenericArguments()
+                    : null;
+                if (arguments == null || arguments.Length != 2)
+                {
+                    return;
+                }
+
+                var method = typeof(ServerDescriptionTranslation).GetMethod(
+                    nameof(HookCreateListItem),
+                    BindingFlags.Static | BindingFlags.NonPublic);
+                if (method == null)
+                {
+                    return;
+                }
+
+                var wrapper = Delegate.CreateDelegate(
+                    delegateType, method.MakeGenericMethod(arguments[1]));
+
+                _originalCreateListItem = current;
+                _hookedList = list;
+                _nameRowWidget = null;
+                property.SetValue(list, wrapper);
+                SimpleTranslationPlugin.DebugLog(
+                    "server description: hooked ListControl.CreateListItem");
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: list hook failed: " + ex);
+            }
+        }
+
+        private static void HookCreateListItem<TItem>(Widget widget, TItem item)
+        {
+            try
+            {
+                var original = _originalCreateListItem as Action<Widget, TItem>;
+                original?.Invoke(widget, item);
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: original CreateListItem failed: " + ex);
+            }
+
+            try
+            {
+                var name = GetItemName(item);
+                if (widget == null || string.IsNullOrEmpty(name) ||
+                    !string.Equals(name, _nameOriginal, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _nameRowWidget = widget;
+                if (_translate && !string.IsNullOrEmpty(_nameTranslation))
+                {
+                    ApplyNameToWidget(widget, name);
+                }
+            }
+            catch
+            {
+                // never break the game's own row creation
+            }
+        }
+
+        private static string GetItemName(object item)
+        {
+            if (item == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var type = item.GetType();
+                var nameProperty = type.GetProperty("Name");
+                if (nameProperty != null)
+                {
+                    return nameProperty.GetValue(item) as string;
+                }
+
+                // CreateListItem receives ListItem<T> (the row pool wrapper),
+                // whose "ListItem" property holds the LobbyData.
+                var wrappedProperty = type.GetProperty("ListItem");
+                var data = wrappedProperty?.GetValue(item);
+                return data?.GetType().GetProperty("Name")?.GetValue(data) as string;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool ApplyNameToWidget(Widget widget, string name)
+        {
+            if (widget == null || string.IsNullOrEmpty(name) ||
+                string.IsNullOrEmpty(_nameTranslation))
+            {
+                return false;
+            }
+
+            try
+            {
+                var rect = widget.Rect;
+                if (rect == null)
+                {
+                    return false;
+                }
+
+                var all = rect.GetComponentsInChildren<TMP_Text>(true);
+                for (var i = 0; i < all.Length; i++)
+                {
+                    var tmp = all[i];
+                    if (tmp == null || !tmp.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    var text = tmp.text;
+                    if (string.IsNullOrEmpty(text) ||
+                        (!string.Equals(text, name, StringComparison.Ordinal) &&
+                         text.IndexOf(name, StringComparison.Ordinal) < 0))
+                    {
+                        continue;
+                    }
+
+                    var textWidget = tmp.GetComponent<TextWidget>();
+                    if (textWidget != null)
+                    {
+                        textWidget.Text = _nameTranslation;
+                    }
+                    else
+                    {
+                        tmp.text = _nameTranslation;
+                    }
+
+                    _nameText = tmp;
+                    return true;
+                }
+
+                LogMissingName();
+                return false;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: applying name to row failed: " + ex);
+                return false;
+            }
+        }
+
+        private static void RestoreListHook()
+        {
+            try
+            {
+                if (_hookedList != null && _originalCreateListItem != null)
+                {
+                    var property = _hookedList.GetType().GetProperty("CreateListItem");
+                    property?.SetValue(_hookedList, _originalCreateListItem);
+                }
+            }
+            catch
+            {
+                // ignored
+            }
+
+            _hookedList = null;
+            _originalCreateListItem = null;
+            _nameRowWidget = null;
         }
 
         private static void LogMissingName()
