@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.4.3**，构建 `1c6eed20`（225,792 字节）。
-> HANDOFF 最后修订：2026-12（0.4.3：包装 CreateListItem 写译名，环再放大 10px）。
+> 最新：版本 **0.4.4**，构建 `7453b1ce`（226,304 字节）。
+> HANDOFF 最后修订：2026-12（0.4.4：安装包装后主动重绘列表；环线宽固定）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -428,12 +428,18 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     `Action<Widget, ListItem<T>>`，**第二个参数是池包装 `ListItem<T>`，要取 `.ListItem`
     才是 LobbyData**），在行文本刚被原委托写好后立即替换成译文，并记住选中行的 Widget；
     翻译结果到达后直写该行，不再依赖文本搜索。0.4.2 的 LateUpdate/FindNameText 保留兜底。
+    0.4.4 补关键一步：包装是在列表建好之后才安装的，旧行不会自己再调 `CreateListItem`；
+    安装后主动 `SyncName()` + 反射调用 `UpdateView()` 重绘一次，包装才会为已存在的行执行
+    并记录选中行 widget。选中服务器变化时也重绘一次。
 33. **翻译按钮加载环/失败浮窗（0.4.1）**：复用反向翻译的 `StatusSpinner` + 环 sprite
     （`ChatStatusOverlay.RingSprite/TailRingSprite` 改为 internal）新建 `TranslationRing`：
     环挂按钮下、直径 = 图标 + 12（服务器浏览器 40+12=52，设置页 20+12=32）；翻译中显示
     渐变蓝环旋转，成功后 `Hide`，失败显示同尺寸红环 + 错误浮窗（黑色底/红字，挂 Canvas
     根、按钮下方 10px，避免被面板 Mask 裁剪）。图标纹理改为纯白，按钮 `Image.color`
     控制状态：不翻译灰 (0.55)、翻译白 (1.0)、悬停亮灰、失败红。
+    0.4.4 线宽问题：0.4.1–0.4.3 直接缩放 64px 环 sprite，直径从 52→62 时线宽也跟着变粗；
+    现在按目标直径重新生成纹理，`outer-inner` 固定（服务器 10px、设置页 6px），
+    半径变化不再影响线宽。
 
 ---
 
@@ -566,10 +572,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.4.0` / `e0214c79` | 修服务器名称翻译被列表重绘覆盖（patch `ListControl.UpdateView` Postfix，选中行用 `list-item-selected` class）；切换服务器时按 `SelectedItem.Name` 清空旧简介译文；含 0.3.9 的缓存前缀修复 |
 | `0.4.1` / `5bd6aa62` | 服务器浏览器按钮图标 40px；两个翻译按钮外套反向翻译同款加载环（图标+12），翻译中旋转、成功清除、失败红环 + 错误浮窗；不翻译图标灰、翻译白 |
 | `0.4.2` / `478e1b53` | 服务器名称翻译在 `LateUpdate` 兜底重写（保证在 `ListControl.UpdateView` 之后）、名称匹配放宽为包含关系；找不到行时 Debug 输出 `name row not found` |
-| `0.4.3` / `1c6eed20` | 改为**包装 `ListControl.CreateListItem`** 在行创建时直接写译名（第二个参数是 `ListItem<T>` 池包装，需取 `.ListItem.Name`），并记住选中行 widget 供结果到达后直写；两个翻译按钮加载环直径再 +10px（服务器 62、设置页 42）（最新） |
+| `0.4.3` / `1c6eed20` | 改为**包装 `ListControl.CreateListItem`** 在行创建时直接写译名（第二个参数是 `ListItem<T>` 池包装，需取 `.ListItem.Name`），并记住选中行 widget 供结果到达后直写；两个翻译按钮加载环直径再 +10px（服务器 62、设置页 42） |
+| `0.4.4` / `7453b1ce` | 安装 `CreateListItem` 包装后主动 `SyncName()` + `RepaintList()`（`UpdateView`）触发已存在行重绘；选中服务器变化时也重绘；环改为按直径生成纹理，**线宽固定**（服务器 10px、设置页 6px）（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，225,792 字节，
-SHA256 `1c6eed20477222ca9012c67bcd06b036d832071e755247acb6843629b93dd49b`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，226,304 字节，
+SHA256 `7453b1ceb935cc0f730b6a4e58499be5958ead9df00ec5eabab801e0b3971e32`。
 
 ---
 

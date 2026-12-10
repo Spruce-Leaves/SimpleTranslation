@@ -398,7 +398,7 @@ namespace SimpleTranslation
 
             _pendingName = _nameOriginal;
             translations.Enqueue(_nameOriginal);
-            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter);
+            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 6f);
         }
 
         private static void StartDescription()
@@ -428,7 +428,7 @@ namespace SimpleTranslation
 
             _pendingDescription = _descriptionOriginal;
             translations.Enqueue(_descriptionOriginal);
-            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter);
+            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 6f);
         }
 
         public static bool TryAccept(TranslationResult result)
@@ -461,7 +461,7 @@ namespace SimpleTranslation
             {
                 _errorUntil = Time.unscaledTime + 3f;
                 Restore();
-                TranslationRing.ShowFailure(_buttonRoot, RingDiameter, result.Error);
+                TranslationRing.ShowFailure(_buttonRoot, RingDiameter, 6f, result.Error);
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "server settings: translate failed: " + result.Error);
                 return true;

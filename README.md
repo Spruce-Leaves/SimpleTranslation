@@ -255,7 +255,7 @@ ResponsePath = "data.translations.0.text"
 服务器浏览器（多人菜单 → 服务器列表）右侧的「服务器简介」面板里，标题栏右端会多出一个
 半透明的方形按钮（图标为亮灰色翻译标志）：
 
-- 按钮图标直径 40px，翻译中外面套一圈渐变加载环（直径 62px，与反向翻译按钮同款），
+- 按钮图标直径 40px，翻译中外面套一圈渐变加载环（直径 62px、线宽不变，与反向翻译按钮同款），
   完成即消失；失败显示同尺寸红环，并在按钮下方浮窗显示错误信息；
 - 不翻译时图标为灰色，翻译开启后变白；
 - 点一下 → 把当前选中服务器的**简介**和**列表中的服务器名称**一起翻译成
@@ -342,7 +342,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.4.3 loaded.
+   SimpleTranslation 0.4.4 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived

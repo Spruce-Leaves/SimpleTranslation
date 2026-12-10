@@ -202,7 +202,7 @@ namespace SimpleTranslation
 
                 _errorUntil = Time.unscaledTime + 3f;
                 RestoreOriginal();
-                TranslationRing.ShowFailure(_buttonRoot, RingDiameter, result.Error);
+                TranslationRing.ShowFailure(_buttonRoot, RingDiameter, 10f, result.Error);
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "server description: translate failed: " + result.Error);
                 return true;
@@ -660,7 +660,7 @@ namespace SimpleTranslation
             SimpleTranslationPlugin.DebugLog(
                 "server description: enqueue '" + _original + "'");
             translations.Enqueue(_original);
-            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter);
+            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 10f);
         }
 
         private static void Toggle()
@@ -747,6 +747,8 @@ namespace SimpleTranslation
                     _nameRowWidget = null;
                 }
 
+                RepaintList();
+
                 if (_translate)
                 {
                     StartName();
@@ -779,7 +781,7 @@ namespace SimpleTranslation
 
             _pendingName = _nameOriginal;
             translations.Enqueue(_nameOriginal);
-            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter);
+            TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 10f);
         }
 
         private static void EnsureNameShown()
@@ -1065,11 +1067,42 @@ namespace SimpleTranslation
                 property.SetValue(list, wrapper);
                 SimpleTranslationPlugin.DebugLog(
                     "server description: hooked ListControl.CreateListItem");
+
+                // The list was built before the hook was installed; repaint it
+                // once so the wrapper runs for the rows that are already there
+                // and records the selected row's widget.
+                SyncName();
+                RepaintList();
             }
             catch (Exception ex)
             {
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "server description: list hook failed: " + ex);
+            }
+        }
+
+        /// <summary>
+        /// Re-runs ListControl.UpdateView so the CreateListItem wrapper fires
+        /// for the rows that already exist (the hook is installed after the
+        /// server list was built).
+        /// </summary>
+        private static void RepaintList()
+        {
+            if (_hookedList == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var updateView = _hookedList.GetType().GetMethod(
+                    "UpdateView", BindingFlags.Instance | BindingFlags.NonPublic);
+                updateView?.Invoke(_hookedList, null);
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: list repaint failed: " + ex);
             }
         }
 

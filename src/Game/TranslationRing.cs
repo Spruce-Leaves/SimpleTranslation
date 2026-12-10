@@ -6,13 +6,13 @@ using UnityEngine.UI;
 namespace SimpleTranslation
 {
     /// <summary>
-    /// The reverse-translation spinner ring, reused by the server-browser and
-    /// in-flight server-settings translate buttons.
+    /// The spinner ring shown around the server-browser and server-settings
+    /// translate buttons.
     ///
-    /// A rotating tail ring (the same sprite as the EN button) is shown while a
-    /// request is in flight; on failure it becomes a solid red ring plus a
-    /// popup with the error text. The ring diameter is the icon diameter plus
-    /// 12px, and it is parented to the button so it follows its position.
+    /// The ring texture is generated per diameter with a fixed stroke width, so
+    /// enlarging the ring only increases its radius: the line thickness stays
+    /// the same as before. A rotating tail ring shows progress; on failure it
+    /// becomes a solid red ring plus a popup with the error text.
     /// </summary>
     internal static class TranslationRing
     {
@@ -31,7 +31,10 @@ namespace SimpleTranslation
         private static readonly Dictionary<RectTransform, Visual> Visuals =
             new Dictionary<RectTransform, Visual>();
 
-        public static void ShowSpinner(RectTransform target, float diameter)
+        private static readonly Dictionary<string, Sprite> Sprites =
+            new Dictionary<string, Sprite>();
+
+        public static void ShowSpinner(RectTransform target, float diameter, float lineWidth)
         {
             var visual = Get(target, diameter);
             if (visual == null)
@@ -40,7 +43,7 @@ namespace SimpleTranslation
             }
 
             visual.Root.gameObject.SetActive(true);
-            visual.Ring.sprite = ChatStatusOverlay.TailRingSprite;
+            visual.Ring.sprite = BuildRing(diameter, lineWidth, true);
             visual.Ring.color = ProgressColor;
             visual.Spinner.enabled = true;
             if (visual.Popup != null)
@@ -52,7 +55,8 @@ namespace SimpleTranslation
             UpdatePosition(target);
         }
 
-        public static void ShowFailure(RectTransform target, float diameter, string error)
+        public static void ShowFailure(
+            RectTransform target, float diameter, float lineWidth, string error)
         {
             var visual = Get(target, diameter);
             if (visual == null)
@@ -61,7 +65,7 @@ namespace SimpleTranslation
             }
 
             visual.Root.gameObject.SetActive(true);
-            visual.Ring.sprite = ChatStatusOverlay.RingSprite;
+            visual.Ring.sprite = BuildRing(diameter, lineWidth, false);
             visual.Ring.color = FailureColor;
             visual.Spinner.enabled = false;
             visual.Root.localRotation = Quaternion.identity;
@@ -84,12 +88,8 @@ namespace SimpleTranslation
 
         public static void Hide(RectTransform target)
         {
-            if (target == null)
-            {
-                return;
-            }
-
-            if (!Visuals.TryGetValue(target, out var visual) || visual == null)
+            if (target == null ||
+                !Visuals.TryGetValue(target, out var visual) || visual == null)
             {
                 return;
             }
@@ -108,12 +108,8 @@ namespace SimpleTranslation
         /// <summary>Keeps the error popup under the button while it is visible.</summary>
         public static void UpdatePosition(RectTransform target)
         {
-            if (target == null)
-            {
-                return;
-            }
-
-            if (!Visuals.TryGetValue(target, out var visual) || visual == null)
+            if (target == null ||
+                !Visuals.TryGetValue(target, out var visual) || visual == null)
             {
                 return;
             }
@@ -177,7 +173,6 @@ namespace SimpleTranslation
             rect.sizeDelta = new Vector2(diameter, diameter);
 
             var image = go.AddComponent<Image>();
-            image.sprite = ChatStatusOverlay.TailRingSprite;
             image.color = ProgressColor;
             image.raycastTarget = false;
 
@@ -194,6 +189,67 @@ namespace SimpleTranslation
             return visual;
         }
 
+        /// <summary>
+        /// Builds the ring at the requested pixel diameter with a constant
+        /// stroke width (the old 64px sprite scaled the stroke together with
+        /// the ring). The tail variant fades from 100% to 10% alpha.
+        /// </summary>
+        private static Sprite BuildRing(float diameter, float lineWidth, bool tail)
+        {
+            var size = Mathf.Max(16, Mathf.RoundToInt(diameter));
+            var key = size + ":" + lineWidth.ToString("F1") + ":" + (tail ? "t" : "s");
+            if (Sprites.TryGetValue(key, out var cached) && cached != null)
+            {
+                return cached;
+            }
+
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                name = "SimpleTranslationRing",
+            };
+
+            var pixels = new Color32[size * size];
+            var center = size * 0.5f;
+            var outer = center - 0.5f;
+            var inner = Mathf.Max(0.5f, outer - Mathf.Max(1f, lineWidth));
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    var dx = x + 0.5f - center;
+                    var dy = y + 0.5f - center;
+                    var distance = Mathf.Sqrt(dx * dx + dy * dy);
+
+                    // One-pixel feather on both edges, constant stroke width.
+                    var alpha = Mathf.Clamp01(outer - distance) *
+                                Mathf.Clamp01(distance - inner);
+                    if (tail && alpha > 0f)
+                    {
+                        var angle = Mathf.Atan2(dy, dx);
+                        var t = (angle + Mathf.PI) / (2f * Mathf.PI);
+                        alpha *= Mathf.Lerp(1f, 0.1f, t);
+                    }
+
+                    pixels[y * size + x] = new Color32(
+                        255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+
+            var sprite = Sprite.Create(
+                texture,
+                new Rect(0f, 0f, size, size),
+                new Vector2(0.5f, 0.5f),
+                100f);
+            sprite.name = "SimpleTranslationRing";
+            Sprites[key] = sprite;
+            return sprite;
+        }
+
         private static RectTransform EnsurePopup(RectTransform target, Visual visual)
         {
             if (visual.Popup != null && visual.Popup.gameObject != null)
@@ -205,6 +261,7 @@ namespace SimpleTranslation
             var parent = canvas != null && canvas.transform != null
                 ? canvas.transform
                 : (target.parent != null ? target.parent : target);
+
             var go = new GameObject("SimpleTranslationRingPopup");
             var rect = go.AddComponent<RectTransform>();
             rect.SetParent(parent, false);
