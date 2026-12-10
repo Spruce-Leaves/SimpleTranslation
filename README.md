@@ -264,7 +264,8 @@ ResponsePath = "data.translations.0.text"
 - 翻译请求复用聊天栏的后端、缓存、超时与代理设置；失败时按钮短暂变红，再点一次重试；
 - 简介/名称/面板未打开或配置关闭时按钮自动隐藏；
 - 切换服务器后，若翻译仍处于开启状态，会自动翻译新服务器的名称和简介；
-- 滚动/刷新服务器列表后，选中行的名称译文会自动重新应用。
+- 开启/关闭翻译后面板内**所有**服务器行立即切换到译文/原文，不需要点刷新列表
+  （列表每帧重绘，插件每帧重写行文本）。
 
 飞行中打开「服务器设置」页（多人游戏内的设置）时，`Server Name` 文字右侧也会出现同样的
 翻译按钮：一次切换**服务器名称**和**服务器简介输入框**的译文；显示译文时点击描述输入框
@@ -284,9 +285,10 @@ ResponsePath = "data.translations.0.text"
 ### 3.12 载具说明翻译
 
 飞行中打开带有说明的载具时，`Craft Instructions` 面板标题栏的「自动打开」勾选按钮左侧会
-出现一个 35×35 的翻译按钮（与勾选按钮同大，图标/加载环样式同服务器浏览器）：
+出现一个 35×35 的翻译按钮（与勾选按钮同大、与「关闭」按钮等距，图标/加载环样式同
+服务器浏览器）：
 
-- 点击后把载具说明翻译成 `General/TargetLanguage` 并替换显示，再点还原；
+- 点击后把载具说明翻译成 `General/TargetLanguage` 并替换显示，再点立即还原（不用关面板）；
 - 翻译中显示加载环，失败显示红环并在按钮下方浮窗显示错误；
 - 不翻译时图标灰色，开启后变白；关闭/重开面板、换载具后状态保持；
 - 配置：`OtherTranslation/CraftInstructions`（默认 `true`）。
@@ -352,7 +354,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.5.2 loaded.
+   SimpleTranslation 0.5.3 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
