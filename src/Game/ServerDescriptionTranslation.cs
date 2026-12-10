@@ -101,19 +101,46 @@ namespace SimpleTranslation
                 {
                     SimpleTranslationPlugin.Log?.LogWarning(
                         "server description: UpdateSelectedStatus not found, relying on polling");
-                    return;
                 }
-
-                var postfix = AccessTools.Method(
-                    typeof(ServerDescriptionTranslation), nameof(UpdateSelectedStatusPostfix));
-                harmony.Patch(target, postfix: new HarmonyMethod(postfix));
-                SimpleTranslationPlugin.DebugLog(
-                    "server description: patched " + target.DeclaringType?.Name + "::" + target.Name);
+                else
+                {
+                    var postfix = AccessTools.Method(
+                        typeof(ServerDescriptionTranslation), nameof(UpdateSelectedStatusPostfix));
+                    harmony.Patch(target, postfix: new HarmonyMethod(postfix));
+                    SimpleTranslationPlugin.DebugLog(
+                        "server description: patched " + target.DeclaringType?.Name + "::" + target.Name);
+                }
             }
             catch (Exception ex)
             {
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "server description: patch failed: " + ex);
+            }
+
+            // ListControl.UpdateView calls CreateListItem for every visible row
+            // on each repaint, which resets the server name text. Re-apply the
+            // name translation after each view update.
+            try
+            {
+                var listType = typeof(ServerBrowserDialogScript)
+                    .GetField("_listControl", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?.FieldType;
+                var updateView = listType != null
+                    ? AccessTools.Method(listType, "UpdateView")
+                    : null;
+                if (updateView != null)
+                {
+                    var postfix = AccessTools.Method(
+                        typeof(ServerDescriptionTranslation), nameof(UpdateViewPostfix));
+                    harmony.Patch(updateView, postfix: new HarmonyMethod(postfix));
+                    SimpleTranslationPlugin.DebugLog(
+                        "server description: patched " + listType.Name + "::UpdateView");
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "server description: list patch failed: " + ex);
             }
         }
 
@@ -645,9 +672,21 @@ namespace SimpleTranslation
 
             if (!string.Equals(name, _nameOriginal, StringComparison.Ordinal))
             {
+                var changed = !string.IsNullOrEmpty(_nameOriginal);
                 _nameOriginal = name;
                 _nameTranslation = null;
                 _pendingName = null;
+
+                // A different server is selected. Drop the previous server's
+                // description translation as well, so a short default
+                // description can never keep the old server's text.
+                if (changed)
+                {
+                    _original = null;
+                    _translation = null;
+                    _pendingOriginal = null;
+                }
+
                 if (_translate)
                 {
                     StartName();
@@ -872,7 +911,8 @@ namespace SimpleTranslation
             while (node != null)
             {
                 var widget = node.GetComponent<Widget>();
-                if (widget != null && widget.IsSelected)
+                if (widget != null &&
+                    (widget.IsSelected || widget.HasClass("list-item-selected")))
                 {
                     return true;
                 }
@@ -1132,6 +1172,29 @@ namespace SimpleTranslation
         }
 
         // --------------------------------------------------------------- patch
+
+        private static void UpdateViewPostfix(object __instance)
+        {
+            try
+            {
+                if (!_translate || string.IsNullOrEmpty(_nameTranslation) || _dialog == null)
+                {
+                    return;
+                }
+
+                var list = ListControlField?.GetValue(_dialog);
+                if (!ReferenceEquals(list, __instance))
+                {
+                    return;
+                }
+
+                EnsureNameShown();
+            }
+            catch
+            {
+                // never break the game's own list update
+            }
+        }
 
         private static void UpdateSelectedStatusPostfix(object __instance)
         {

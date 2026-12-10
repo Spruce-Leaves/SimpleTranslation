@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.3.9**，构建 `a9095650`（219,136 字节）。
-> HANDOFF 最后修订：2026-12（0.3.9：修缓存前缀匹配导致短消息复用旧译文）。
+> 最新：版本 **0.4.0**，构建 `e0214c79`（219,648 字节）。
+> HANDOFF 最后修订：2026-12（0.4.0：修服务器名称被列表重绘覆盖，切换服务器清空旧简介译文）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -411,10 +411,19 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     `ok server closing thanks for coming`，显示“好的，服务器即将关闭，感谢光临”。
     0.3.9 删除前缀分支，只做精确 key 查找；`EnqueueCore` 的缓存判断也随之修正。
     以后**不要**在缓存层加模糊/前缀匹配（行匹配 `Matches` 也必须是精确的）。
+    0.4.0 再加一道身份防线：`SyncName` 发现 `ListControl.SelectedItem.Name` 变化时清空
+    `_original/_translation/_pendingOriginal`，避免默认简介（旧简介的前缀）在新服务器上继续
+    显示旧译文。
+32. **服务器名称翻译被列表重绘覆盖（0.4.0 修）**：列表行不是建一次就固定——
+    `ListControl.UpdateView` 每次重绘都会对可见行调用 `CreateListItem`
+    （`<RefreshListControl>b__24_0`），把名称 Text 重设回原文，所以 0.3.8 写入的译文下一帧
+    就被覆盖。0.4.0 patch `ListControl<LobbyData>.UpdateView` Postfix，重绘后再写译文；选中
+    行判断同时用 `Widget.IsSelected` 和 class `list-item-selected`
+    （`UpdateSelectedStateOfPooledListItemWidget` 设置的是 class，不是 IsSelected）。
 
 ---
 
-## 6. 待实机验证（0.3.9）
+## 6. 待实机验证（0.4.0）
 
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
@@ -468,6 +477,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 21. 相似前缀消息（0.3.9）：先发 `ok server closing thanks for coming` 并翻译，再发
     `ok`、`yes` 等短消息，短消息应得到自己的译文（或重新请求），不能显示旧长消息的译文；
     聊天栏、服务器详情、设置页都不应出现“前缀串译文”。
+22. 服务器名称/默认简介（0.4.0）：点标题按钮后选中行的名称应变译文（用英文长名验证），
+    滚动/刷新列表后仍保持；从简介很多的服务器切到只有 `Game Version/PeacefulMode` 的
+    服务器，必须显示当前服务器的新译文（不能沿用上一台），再切回原服务器也正常。
 
 ---
 
@@ -533,10 +545,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.3.6` / `0a0bff5c` | 简介翻译按钮改为**标题栏右端**（header 行右边缘 -8px），按钮 52、图标 44；图标 sprite 按 alpha bbox 裁剪（原 1200 画布大留白让图形只占 ~60%） |
 | `0.3.7` / `4d8f1e36` | 输入框圆角改 4x 超采样纹理（256×256、radius/border 80、`ppuMult=4`）+ 1px alpha 羽化，修圆角阶梯/粗糙（聊天框用游戏原 sprite，输入框原来只有 1 纹素/画布单位） |
 | `0.3.8` / `79d24676` | 服务器浏览器**名称**翻译（与简介共用按钮）；飞行中「服务器设置」页名称/简介翻译（按钮在 Server Name 后）；反向翻译失效兜底（`ReverseHotkey` 物理键、聊天栏重建 `EnsureAlive`、语言菜单 clamp）；图标逻辑抽到 `TranslationIcon` |
-| `0.3.9` / `a9095650` | 修聊天短消息复用旧译文：删除 `TranslationCache.TryGet` 的前缀匹配，只做精确 key 查找（`ok` 不再命中 `ok server closing …` 的旧译文）（最新） |
+| `0.3.9` / `a9095650` | 修聊天短消息复用旧译文：删除 `TranslationCache.TryGet` 的前缀匹配，只做精确 key 查找（`ok` 不再命中 `ok server closing …` 的旧译文） |
+| `0.4.0` / `e0214c79` | 修服务器名称翻译被列表重绘覆盖（patch `ListControl.UpdateView` Postfix，选中行用 `list-item-selected` class）；切换服务器时按 `SelectedItem.Name` 清空旧简介译文；含 0.3.9 的缓存前缀修复（最新） |
 
-更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，219,136 字节，
-SHA256 `a90956503f9dfabe3257fd8566df2c395ff5cf61a5a72a303f772c6e786404aa`。
+更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，219,648 字节，
+SHA256 `e0214c79eed40e3bf3041eb056df76c58655e61ef630b9fd332ad0374af28138`。
 
 ---
 
