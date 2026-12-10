@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.3.6**，构建 `0a0bff5c`（208,384 字节）。
-> HANDOFF 最后修订：2026-12（0.3.6：简介翻译按钮放大并移到标题栏右侧）。
+> 最新：版本 **0.3.7**，构建 `4d8f1e36`（208,384 字节）。
+> HANDOFF 最后修订：2026-12（0.3.7：输入框圆角 4x 超采样 + 羽化）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记录本插件的结论。
 
 ---
@@ -234,6 +234,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
     `sprite/type/ppuTarget/ppuMultiplier/preserveAspect`，再用
     `multiplier = borderPx / (spritePPU/refPPU × 半径)` 把 20px border 固定成 20 画布单位，
     每帧 `EnsureInputBackground` 兜底。
+    **0.3.7 圆角粗糙**：原生成纹理只有 64×64、radius 20（1 纹素=1 画布单位），UI 缩放到
+    非 100% 时圆角被放大成阶梯；聊天框背景用的是游戏自带 sprite（有更高分辨率/过滤），
+    所以对比明显。改为 **256×256、radius/border 80（4x 超采样）**，`multiplier` 自动变 4
+    （80/(1×20)），显示半径仍是 20 单位但边缘有 4 纹素/单位；圆角用
+    `alpha = clamp01(radius - distance)` 做 1 纹素羽化（放大后约 0.25 画布单位）。
 12. **发送键不是圆**：`btn-flight` 的圆形靠 `type="Simple"`，聊天 XML 里菜单/聊天/重开按钮都显式
     写了，只有发送键没写 → 圆形贴图按 9-slice 渲染，四边被压缩成大方角（比其它按钮更扁）。
     修法：取按钮自身 `Image`，换成与 EN 共用的程序化正圆 + `type=Simple`，每帧复核
@@ -379,8 +384,9 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 1. 拖动输入框高度 / 拖动右下角宽高，**按住不动**时框体应完全静止，松手也不应有 1 帧位移；
 2. 发送键是否变为正圆，悬停/按下时不被样式打回方角；
 3. 缩放手柄三角是否只显示在聊天框内（圆角外不再有半透明三角），拖拽仍正常；
-4. 输入框从 1 行拖到多行，圆角半径是否保持不变（日志 `input bg: applied radius=20.0 … mult=…`，
-   多行时再看 `ppuMult` 是否仍等于该值）；
+4. 输入框从 1 行拖到多行，圆角半径是否保持不变（日志 `input bg: applied radius=20.0 … mult=4.000`，
+   多行时再看 `ppuMult` 是否仍等于该值）；**圆角边缘应平滑，不应有 0.3.6 那种阶梯/毛边**，
+   与聊天框背景的圆角质感一致；
 5. 输入框滚动条只在文本溢出时出现，且多行溢出时能真正滚动；
 6. 反向渐隐环/红环与 EN 按钮是否完全重合，失败红叉位置与点击重试；
 7. 语言面板两列/汉化、GravyMenu 页面、缩进半格、预览行布局；
@@ -479,10 +485,11 @@ patch `Rewired.InputManager_Base.Awake` Prefix，在 `UserData` 反序列化后�
 | `0.3.3` / `104c4def` | 误触发改为**只认 label 自身 rect**（折叠 section 不再把 header 算进去）、跳过未激活节点；新增 `frame stall Xms` 帧卡顿日志（定位 14.21s） |
 | `0.3.4` / `b8a581ef` | 新增服务器浏览器**服务器简介翻译**：标题旁亮灰方形按钮（`res/Translation.png` 嵌入、像素染 222 灰）、点击切换原文/译文、`UpdateSelectedStatus` Postfix 防覆盖；新增「其他翻译」配置组 |
 | `0.3.5` / `e93a7973` | 修 0.3.4 的串服务器：**用 `TextWidget.RichText`（游戏写入的原始字段）判断服务器/描述变化**，不再比较被译文覆盖的 TMP 文本；迟到结果按 RichText 丢弃并消费（不污染聊天状态） |
-| `0.3.6` / `0a0bff5c` | 简介翻译按钮改为**标题栏右端**（header 行右边缘 -8px），按钮 52、图标 44；图标 sprite 按 alpha bbox 裁剪（原 1200 画布大留白让图形只占 ~60%）（最新） |
+| `0.3.6` / `0a0bff5c` | 简介翻译按钮改为**标题栏右端**（header 行右边缘 -8px），按钮 52、图标 44；图标 sprite 按 alpha bbox 裁剪（原 1200 画布大留白让图形只占 ~60%） |
+| `0.3.7` / `4d8f1e36` | 输入框圆角改 4x 超采样纹理（256×256、radius/border 80、`ppuMult=4`）+ 1px alpha 羽化，修圆角阶梯/粗糙（聊天框用游戏原 sprite，输入框原来只有 1 纹素/画布单位）（最新） |
 
 更早构建见 `git log`。最新：`build/SimpleTranslation.dll`，208,384 字节，
-SHA256 `0a0bff5c288e90fbb7bee6ffe7048296241d3282793bfef36169ce66b835c707`。
+SHA256 `4d8f1e36621a720b68ef764a018b0fd88346f74cced56b2268562f031d2236ab`。
 
 ---
 

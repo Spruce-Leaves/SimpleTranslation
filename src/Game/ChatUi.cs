@@ -30,8 +30,13 @@ namespace SimpleTranslation
         /// <summary>Corner radius of the input row, in canvas units.</summary>
         private const float InputCornerRadius = 20f;
 
-        /// <summary>Corner radius of the generated input sprite, in texels.</summary>
-        private const int InputCornerRadiusPixels = 20;
+        /// <summary>
+        /// Corner radius of the generated input sprite, in texels. The sprite is
+        /// supersampled 4x (radius 80 on a 256 canvas) so the 20 canvas-unit
+        /// radius is drawn from 4 texels per unit instead of 1; the old 64px
+        /// sprite showed visible stair-steps at non-100% UI scales.
+        /// </summary>
+        private const int InputCornerRadiusPixels = 80;
 
         /// <summary>Right inset that keeps the text clear of both buttons.</summary>
         internal const int DesiredRightPadding = 100;
@@ -384,7 +389,12 @@ namespace SimpleTranslation
 
         private static Sprite CreateRoundedRectSprite()
         {
-            const int size = 64;
+            // 4x supersampling of the 20-unit radius (see
+            // InputCornerRadiusPixels). The 9-slice border and the
+            // pixelsPerUnitMultiplier are scaled by the same factor, so the
+            // rendered radius stays 20 canvas units while the antialiased
+            // corner gets 4 texels per unit.
+            const int size = 256;
             const int radius = InputCornerRadiusPixels;
 
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
@@ -405,15 +415,18 @@ namespace SimpleTranslation
                     var cy = Mathf.Clamp(fy, radius, size - radius);
                     var dx = fx - cx;
                     var dy = fy - cy;
-                    var inside = dx * dx + dy * dy <= (radius - 0.5f) * (radius - 0.5f);
-                    pixels[y * size + x] = inside
-                        ? new Color32(255, 255, 255, 255)
-                        : new Color32(255, 255, 255, 0);
+
+                    // One-texel feather instead of a hard inside/outside test:
+                    // at 4x this lands on sub-canvas-unit width and keeps the
+                    // corner smooth when the sprite is filtered down.
+                    var distance = Mathf.Sqrt(dx * dx + dy * dy);
+                    var alpha = Mathf.Clamp01(radius - distance);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
                 }
             }
 
             texture.SetPixels32(pixels);
-            texture.Apply();
+            texture.Apply(false, false);
 
             var border = new Vector4(radius, radius, radius, radius);
             return Sprite.Create(
