@@ -373,7 +373,8 @@ namespace SimpleTranslation
 
         private static void StartName()
         {
-            if (string.IsNullOrWhiteSpace(_nameOriginal))
+            if (string.IsNullOrWhiteSpace(_nameOriginal) ||
+                LanguageFilter.IsExcluded(_nameOriginal))
             {
                 return;
             }
@@ -384,7 +385,7 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (translations.TryGet(_nameOriginal, out var cached) &&
+            if (translations.TryGetVisible(_nameOriginal, out var cached) &&
                 !string.IsNullOrWhiteSpace(cached))
             {
                 _nameTranslation = cached;
@@ -396,14 +397,19 @@ namespace SimpleTranslation
                 return;
             }
 
+            if (!translations.Enqueue(_nameOriginal))
+            {
+                return;
+            }
+
             _pendingName = _nameOriginal;
-            translations.Enqueue(_nameOriginal);
             TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 6f);
         }
 
         private static void StartDescription()
         {
-            if (string.IsNullOrWhiteSpace(_descriptionOriginal))
+            if (string.IsNullOrWhiteSpace(_descriptionOriginal) ||
+                LanguageFilter.IsExcluded(_descriptionOriginal))
             {
                 return;
             }
@@ -414,7 +420,7 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (translations.TryGet(_descriptionOriginal, out var cached) &&
+            if (translations.TryGetVisible(_descriptionOriginal, out var cached) &&
                 !string.IsNullOrWhiteSpace(cached))
             {
                 _descriptionTranslation = cached;
@@ -426,8 +432,12 @@ namespace SimpleTranslation
                 return;
             }
 
+            if (!translations.Enqueue(_descriptionOriginal))
+            {
+                return;
+            }
+
             _pendingDescription = _descriptionOriginal;
-            translations.Enqueue(_descriptionOriginal);
             TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 6f);
         }
 

@@ -71,6 +71,7 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `General/Mode` | `overwrite` | `overwrite` / `bilingual` / `bubble` |
 | `General/TargetLanguage` | `auto` | `auto` = 跟随游戏/系统语言；也可写 `zh-CN`、`zh-TW`、`en`、`ja` 等 |
 | `General/BilingualSeparator` | `\n` | 双语模式的分隔符；`\n` 为换行，`\t` 为制表符 |
+| `General/ExcludedLanguages` | `""` | 语言排除黑名单（逗号分隔语言代码，如 `en,ja`）；这些语言的原文不翻译 |
 | `Translation/Provider` | `openai` | `openai` / `google` / `deepl` / `baidu` / `tencent` / `mymemory` / `custom` |
 | `Translation/BackendPicker` | `true` | GravyMenu 里翻译后端是否用点击展开的列表；`false`=原版 Spinner 循环 |
 | `Translation/Proxy` | `""` | 可选 HTTP 代理，如 `http://127.0.0.1:7890`；留空=跟随系统代理 |
@@ -82,6 +83,13 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `Translation/ReverseTargetLanguage` | `en-US` | 反向翻译目标语言（输入框按 `F7`/自定义键） |
 | `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `indextranslate`/`baidu`/`tencent`/`mymemory` 或 OpenAI 兼容（DeepSeek） |
 
+> **语言排除**：把不想翻译的语言代码填进 `General/ExcludedLanguages`（逗号分隔，
+> 如 `en,ja,ru`），这些语言的消息、服务器名称/简介、载具说明都会保持原文，也不会再发起
+> 翻译请求。支持 `en`、`zh`、`ja`、`ko`、`ru`、`uk`、`ar`、`he`、`th`、`hi`、`el`、`vi`、
+> `fr`、`de`、`es`、`pt`、`it`、`id`、`tr`、`pl`、`nl`、`sv`、`da`、`no`、`fi`、`cs`、
+> `hu`、`ro`；写 `zh-CN`/`en-US` 也可以（只取主语言）。语言由本地字符脚本 + 常见词
+> 启发式识别，不需要联网；没有特征字符的短句（如 `gg`、`ok`）按英语处理。
+>
 > **选择翻译后端**：GravyMenu 的「翻译接口 → 翻译后端」是一行可点击的文本（显示当前后端），
 > 点击后在下方展开八种后端的列表（当前项高亮、不透明黑底、无标题）；顺序是
 > Google → IndexTranslate → MyMemory（三个免密钥免登录）→ DeepL → 百度 → 腾讯 →
@@ -354,7 +362,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.5.3 loaded.
+   SimpleTranslation 0.5.4 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
@@ -378,7 +386,9 @@ ResponsePath = "data.translations.0.text"
 9. 检查其他模组/零件属性输入框不受影响（本插件只调整聊天栏自身的布局，不修改全局样式表）。
 10. 重新进入场景/换局后，新消息仍能翻译，旧行不会重复翻译。
 11. `BepInEx/plugins` 下没有重复的 `SimpleTranslation*.dll`。
-12. 打开服务器浏览器并选中一个带简介的服务器：标题 `Server Description` 右侧应出现亮灰色
+12. 在 `ExcludedLanguages` 里填 `en` 后重启/重连：英文消息保持原文、日志里没有对应
+    `[原文] => [译文]`；中文/日文消息仍照常翻译。清空后恢复。
+13. 打开服务器浏览器并选中一个带简介的服务器：标题 `Server Description` 右侧应出现亮灰色
     方形翻译按钮；点一下简介变成译文，再点一下还原原文；切换服务器时按钮跟随标题且不遮挡
     其它控件；`OtherTranslation/ServerDescription=false` 时不显示按钮。
 

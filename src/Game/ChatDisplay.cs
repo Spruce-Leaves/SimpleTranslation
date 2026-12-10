@@ -42,7 +42,7 @@ namespace SimpleTranslation
             {
                 var service = SimpleTranslationPlugin.Translations;
                 if (service != null &&
-                    service.TryGet(message, out var translated) &&
+                    service.TryGetVisible(message, out var translated) &&
                     !string.IsNullOrWhiteSpace(translated))
                 {
                     if (mode == ChatTranslationMode.Overwrite)
@@ -315,7 +315,7 @@ namespace SimpleTranslation
             var service = SimpleTranslationPlugin.Translations;
             string translated = null;
             var hasTranslation = service != null &&
-                                 service.TryGet(original ?? string.Empty, out translated) &&
+                                 service.TryGetVisible(original ?? string.Empty, out translated) &&
                                  !string.IsNullOrWhiteSpace(translated);
 
             var wrapThreshold = settings.NameWrapThreshold.Value;
@@ -485,6 +485,13 @@ namespace SimpleTranslation
             var raw = ChatReflection.GetMessageText(message) ?? string.Empty;
             var original = StripTags(raw);
 
+            // Language exclusion: no translation is requested, so do not keep
+            // showing "translating..." forever in the bubble either.
+            if (mode == ChatTranslationMode.Bubble && LanguageFilter.IsExcluded(raw))
+            {
+                return null;
+            }
+
             // Bubble mode keeps the original in the row, so the failure has to
             // surface in the translation bubble.
             var error = ChatStatusOverlay.GetError(raw);
@@ -500,7 +507,7 @@ namespace SimpleTranslation
 
             var service = SimpleTranslationPlugin.Translations;
             if (service != null &&
-                service.TryGet(raw, out var translated) &&
+                service.TryGetVisible(raw, out var translated) &&
                 !string.IsNullOrWhiteSpace(translated))
             {
                 return Truncate(StripTags(translated), 800);

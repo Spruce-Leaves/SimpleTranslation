@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using BepInEx.Configuration;
 
 namespace SimpleTranslation
@@ -11,6 +12,7 @@ namespace SimpleTranslation
         public ConfigEntry<string> Mode { get; }
         public ConfigEntry<string> TargetLanguage { get; }
         public ConfigEntry<string> SourceLanguage { get; }
+        public ConfigEntry<string> ExcludedLanguages { get; }
         public ConfigEntry<string> BilingualSeparator { get; }
         public ConfigEntry<bool> FontFallback { get; }
         public ConfigEntry<string> Hotkey { get; }
@@ -97,6 +99,10 @@ namespace SimpleTranslation
 
             SourceLanguage = config.Bind("General", "SourceLanguage", "auto",
                 Label("源语言。auto=由翻译接口自动检测。", "常规", "源语言"));
+
+            ExcludedLanguages = config.Bind("General", "ExcludedLanguages", "",
+                Label("语言排除（黑名单）：这些语言的原文不翻译，逗号分隔。支持 en/zh/ja/ko/ru/uk/ar/he/th/hi/el/vi/fr/de/es/pt/it/id/tr/pl/nl/sv/da/no/fi/cs/hu/ro；留空=不排除。示例：en,ja",
+                    "常规", "排除语言"));
 
             BilingualSeparator = config.Bind("General", "BilingualSeparator", "\\n",
                 Label("双语对照模式下原文与译文之间的分隔符。\\n 表示换行，\\t 表示制表符。", "常规", "双语分隔符"));
@@ -355,6 +361,45 @@ namespace SimpleTranslation
                 "gravy:label=" + label);
         }
 
+        private HashSet<string> _excludedCache;
+
+        /// <summary>
+        /// Parsed ExcludedLanguages as normalized ISO-639-1 codes ("zh-CN" and
+        /// "zh-TW" both become "zh"). Cached until the setting changes because
+        /// the chat path calls this for every visible row.
+        /// </summary>
+        public HashSet<string> ResolveExcludedLanguages()
+        {
+            var cached = _excludedCache;
+            if (cached != null)
+            {
+                return cached;
+            }
+
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var value = (ExcludedLanguages.Value ?? string.Empty).ToLowerInvariant();
+            var parts = value.Split(
+                new[] { ',', ';', '|', ' ', '\t', '\r', '\n' },
+                StringSplitOptions.RemoveEmptyEntries);
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var key = parts[i].Trim();
+                var dash = key.IndexOf('-');
+                if (dash > 0)
+                {
+                    key = key.Substring(0, dash);
+                }
+
+                if (key.Length > 0)
+                {
+                    set.Add(key);
+                }
+            }
+
+            _excludedCache = set;
+            return set;
+        }
+
         private void AttachReloadHandlers()
         {
             Provider.SettingChanged += OnReloadSettingChanged;
@@ -385,6 +430,12 @@ namespace SimpleTranslation
             IndexTranslateModel.SettingChanged += OnReloadSettingChanged;
             IndexTranslateUserAgent.SettingChanged += OnReloadSettingChanged;
             Proxy.SettingChanged += OnReloadSettingChanged;
+            ExcludedLanguages.SettingChanged += OnExcludedLanguagesChanged;
+        }
+
+        private void OnExcludedLanguagesChanged(object sender, EventArgs e)
+        {
+            _excludedCache = null;
         }
 
         private void OnReloadSettingChanged(object sender, EventArgs e)

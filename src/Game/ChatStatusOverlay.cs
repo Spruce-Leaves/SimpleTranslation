@@ -148,7 +148,7 @@ namespace SimpleTranslation
             SimpleTranslationPlugin.DebugLog(
                 "status overlay: retry '" + original + "' queued=" + queued);
 
-            if (!queued && service.TryGet(original, out var cached) &&
+            if (!queued && service.TryGetVisible(original, out var cached) &&
                 !string.IsNullOrWhiteSpace(cached))
             {
                 // The text is already translated (cache hit): show it right

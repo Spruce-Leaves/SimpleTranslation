@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.5.3**，构建 `c85424a4`（237,056 字节）。
-> HANDOFF 最后修订：2026-12（0.5.3：名称每帧重写；载具说明切回原文；按钮等距）。
+> 最新：版本 **0.5.4**，构建 `7320ef8c`（247,808 字节）。
+> HANDOFF 最后修订：2026-12（0.5.4：语言排除黑名单）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -227,10 +227,18 @@ SimpleTranslation/
 20. **反向翻译失效**：聊天栏场景重建后 `ChatUi._script` 可能指向旧实例 → `ReadInput()` 空 →
     按键静默 return；`ChatUi.EnsureAlive()`（0.5s）重装。Rewired action 可能丢失 → 自定义
     绑定键失效，`ReverseHotkey` 物理兜底；语言面板位置 clamp。
+21. **语言排除（0.5.4）**：`General/ExcludedLanguages`（逗号分隔，`zh-CN`/`en-US` 归一化成
+    `zh`/`en`，缓存到 `SettingChanged`）。`LanguageDetector` 离线识别：Unicode 脚本
+    （汉字/假名/韩文/西里尔/阿拉伯/泰/希伯来/天城文）优先，拉丁语系用停用词 + 变音字符
+    （`ā`/`ş`/`ő`/`ș`/`ơ` 等），无特征短句按 `en`；结果有 512 条缓存。过滤是**两层**：
+    `TranslationService.EnqueueCore`（非反向）直接拒绝请求，`TryGetVisible` 在显示/恢复时
+    返回 false（配置改之前已缓存的译文也不再显示）。聊天/简介/名称/载具说明/设置页都改用
+    `TryGetVisible`；各 `Start*` 先判 `LanguageFilter.IsExcluded` 早退，且只在 `Enqueue`
+    返回 true 后才置 pending / 显示加载环（否则排除的语言会留一个 30s 超时环）。
 
 ---
 
-## 6. 待实机验证（0.5.3，精简）
+## 6. 待实机验证（0.5.4，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -245,7 +253,9 @@ SimpleTranslation/
 5. 飞行中服务器设置页：Server Name 后按钮、名称/简介切换、译文不被保存成服务器简介。
 6. 载具说明：Craft Instructions 面板勾选左侧 35×35 按钮、与关闭按钮等距、译文↔原文
     点击即时切换（不用关面板）、换载具/重开面板正常。
-7. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
+7. 语言排除：`ExcludedLanguages=en` 后英文消息/简介/载具说明保持原文且日志无对应请求；
+   中文/日文仍照常翻译；清空配置后恢复。检测器已用 27 条多语言样本做离线测试（27/27）。
+8. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
 
 ---
 
@@ -284,22 +294,26 @@ SimpleTranslation/
 | `0.5.0` / `0b2940cd` | 预翻译全部服务器名称/简介；环只跟选中 |
 | `0.5.1` / `b6f3480b` | 开启/名称结果时主动 `RepaintList`（后证实 `UpdateView` 不重跑已存在行） |
 | `0.5.2` / `82727acc` | `RepaintNames` 直写列表译名；载具说明翻译 |
-| `0.5.3` / `c85424a4` | 名称每帧重写（`RowNames` + `LateTick`/`UpdateView` Postfix）；载具说明切回原文；按钮与关闭按钮等距（最新） |
+| `0.5.3` / `c85424a4` | 名称每帧重写（`RowNames` + `LateTick`/`UpdateView` Postfix）；载具说明切回原文；按钮与关闭按钮等距 |
+| `0.5.4` / `7320ef8c` | 语言排除黑名单：本地语言检测 + `Enqueue`/`TryGetVisible` 双层过滤（最新） |
 
-最新：`build/SimpleTranslation.dll`，237,056 字节，
-SHA256 `c85424a48170498fc5937020100c2b43167ce84a7801da8f28b6e7e5036c1254`。
+最新：`build/SimpleTranslation.dll`，247,808 字节，
+SHA256 `7320ef8cce1e556d6763fccee8d0010a81fb7f359572cc95931f5c244c9adcbb`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.5.3（重点：名称开关即时更新、载具说明译文↔原文、按钮与关闭等距）。
+1. 按第 6 节实机验证 0.5.4（重点：语言排除即时生效；名称开关即时更新、载具说明译文↔原文）。
 2. 若名称仍不更新：看新日志 `server description: repaint names scanned=N painted=M`
    （N=0 表示 `ListControl.Rect` 下没扫到行）与 `craft instructions: close button lookup failed`；
    `RepaintRowNames` 依赖 `hooked ListControl.CreateListItem`，没装上则只剩 `RepaintNames`。
 3. 若预翻译简介命中率低：对比日志里 `enqueue 'Game Version…'` 与点选时实际 `RichText` 的
    换行/Settings 顺序差异，修正 `BuildLobbyDescription`。
-4. 稳定后更新 README 验证清单；更新本文件版本与 SHA。
+4. 若语言排除对某拉丁语短句漏判/误判：往 `LanguageDetector.BuildStopWords` 对应语言表里
+   补该语言的常用问候/聊天词（检测器是纯启发式，没有模型文件）；同时更新
+   `temp/` 离线样本或 `README` 的验证项。
+5. 稳定后更新 README 验证清单；更新本文件版本与 SHA。
 
 ---
 

@@ -349,7 +349,7 @@ namespace SimpleTranslation
             {
                 var translations = SimpleTranslationPlugin.Translations;
                 if (translations != null &&
-                    translations.TryGet(_original, out var cached) &&
+                    translations.TryGetVisible(_original, out var cached) &&
                     !string.IsNullOrWhiteSpace(cached))
                 {
                     _translation = cached;
@@ -365,7 +365,8 @@ namespace SimpleTranslation
 
         private static void StartTranslate()
         {
-            if (string.IsNullOrWhiteSpace(_original))
+            if (string.IsNullOrWhiteSpace(_original) ||
+                LanguageFilter.IsExcluded(_original))
             {
                 return;
             }
@@ -376,7 +377,7 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (translations.TryGet(_original, out var cached) &&
+            if (translations.TryGetVisible(_original, out var cached) &&
                 !string.IsNullOrWhiteSpace(cached))
             {
                 _translation = cached;
@@ -389,8 +390,12 @@ namespace SimpleTranslation
                 return;
             }
 
+            if (!translations.Enqueue(_original))
+            {
+                return;
+            }
+
             _pending = _original;
-            translations.Enqueue(_original);
             TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, RingLineWidth);
         }
 

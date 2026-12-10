@@ -98,6 +98,13 @@ namespace SimpleTranslation
                 return false;
             }
 
+            // Language exclusion (blacklist): never request a translation for
+            // a message whose source language the player opted out of.
+            if (!reverse && LanguageFilter.IsExcluded(text))
+            {
+                return false;
+            }
+
             if (!reverse && _cache.TryGet(text, out _))
             {
                 return false;
@@ -118,6 +125,23 @@ namespace SimpleTranslation
 
         public bool TryGet(string text, out string translation)
         {
+            return _cache.TryGet(text, out translation);
+        }
+
+        /// <summary>
+        /// Cache lookup used when painting a translation on screen. It returns
+        /// false for a text whose detected language is excluded, so a cached
+        /// translation (made before the blacklist was configured) is never
+        /// shown either.
+        /// </summary>
+        public bool TryGetVisible(string text, out string translation)
+        {
+            if (LanguageFilter.IsExcluded(text))
+            {
+                translation = null;
+                return false;
+            }
+
             return _cache.TryGet(text, out translation);
         }
 

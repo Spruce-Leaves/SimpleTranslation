@@ -713,7 +713,7 @@ namespace SimpleTranslation
                 // prefetch when the player switches servers, so show it at
                 // once instead of starting another request.
                 if (_translate && translations != null &&
-                    translations.TryGet(original, out var cached) &&
+                    translations.TryGetVisible(original, out var cached) &&
                     !string.IsNullOrWhiteSpace(cached))
                 {
                     _translation = cached;
@@ -725,7 +725,7 @@ namespace SimpleTranslation
             }
             else if (_translate && string.IsNullOrEmpty(_translation) &&
                      translations != null &&
-                     translations.TryGet(original, out var cached) &&
+                     translations.TryGetVisible(original, out var cached) &&
                      !string.IsNullOrWhiteSpace(cached))
             {
                 _translation = cached;
@@ -740,7 +740,8 @@ namespace SimpleTranslation
 
         private static void StartTranslate()
         {
-            if (string.IsNullOrWhiteSpace(_original))
+            if (string.IsNullOrWhiteSpace(_original) ||
+                LanguageFilter.IsExcluded(_original))
             {
                 return;
             }
@@ -751,7 +752,7 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (translations.TryGet(_original, out var cached) &&
+            if (translations.TryGetVisible(_original, out var cached) &&
                 !string.IsNullOrWhiteSpace(cached))
             {
                 _translation = cached;
@@ -763,10 +764,14 @@ namespace SimpleTranslation
                 return;
             }
 
-            _pendingOriginal = _original;
             SimpleTranslationPlugin.DebugLog(
                 "server description: enqueue '" + _original + "'");
-            translations.Enqueue(_original);
+            if (!translations.Enqueue(_original))
+            {
+                return;
+            }
+
+            _pendingOriginal = _original;
             TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 10f);
         }
 
@@ -864,7 +869,7 @@ namespace SimpleTranslation
                 {
                     var translations = SimpleTranslationPlugin.Translations;
                     if (translations != null &&
-                        translations.TryGet(name, out var cached) &&
+                        translations.TryGetVisible(name, out var cached) &&
                         !string.IsNullOrWhiteSpace(cached))
                     {
                         _nameTranslation = cached;
@@ -881,7 +886,8 @@ namespace SimpleTranslation
 
         private static void StartName()
         {
-            if (string.IsNullOrWhiteSpace(_nameOriginal))
+            if (string.IsNullOrWhiteSpace(_nameOriginal) ||
+                LanguageFilter.IsExcluded(_nameOriginal))
             {
                 return;
             }
@@ -892,7 +898,7 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (translations.TryGet(_nameOriginal, out var cached) &&
+            if (translations.TryGetVisible(_nameOriginal, out var cached) &&
                 !string.IsNullOrWhiteSpace(cached))
             {
                 _nameTranslation = cached;
@@ -902,8 +908,12 @@ namespace SimpleTranslation
                 return;
             }
 
+            if (!translations.Enqueue(_nameOriginal))
+            {
+                return;
+            }
+
             _pendingName = _nameOriginal;
-            translations.Enqueue(_nameOriginal);
             TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 10f);
         }
 
@@ -918,7 +928,7 @@ namespace SimpleTranslation
             {
                 var prefetched = SimpleTranslationPlugin.Translations;
                 if (prefetched == null ||
-                    !prefetched.TryGet(_nameOriginal, out var cached) ||
+                    !prefetched.TryGetVisible(_nameOriginal, out var cached) ||
                     string.IsNullOrWhiteSpace(cached))
                 {
                     return;
@@ -1192,7 +1202,7 @@ namespace SimpleTranslation
         private static void QueuePrefetch(string text, bool isName)
         {
             if (string.IsNullOrWhiteSpace(text) || PrefetchSeen.Contains(text) ||
-                PrefetchInFlight.Contains(text))
+                PrefetchInFlight.Contains(text) || LanguageFilter.IsExcluded(text))
             {
                 return;
             }
@@ -1431,7 +1441,7 @@ namespace SimpleTranslation
 
                 var text = tmp.text;
                 if (string.IsNullOrEmpty(text) ||
-                    !translations.TryGet(text, out var translated) ||
+                    !translations.TryGetVisible(text, out var translated) ||
                     string.IsNullOrWhiteSpace(translated) ||
                     string.Equals(text, translated, StringComparison.Ordinal))
                 {
@@ -1494,7 +1504,7 @@ namespace SimpleTranslation
                     continue;
                 }
 
-                if (translations.TryGet(pair.Value, out var translated) &&
+                if (translations.TryGetVisible(pair.Value, out var translated) &&
                     !string.IsNullOrWhiteSpace(translated))
                 {
                     ApplyNameToWidget(widget, pair.Value, translated);
