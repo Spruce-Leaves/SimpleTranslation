@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.6.5**，构建 `d704f881`（256,000 字节）。
-> HANDOFF 最后修订：2026-12（0.6.5：改为拦截 TMP Enter，不再改 lineType/不全选）。
+> 最新：版本 **0.6.6**，构建 `5b316445`（257,024 字节）。
+> HANDOFF 最后修订：2026-12（0.6.6：删除冲突的 lineType 强制；空行换行；占位 Y 固定；自动蓝点）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -293,6 +293,14 @@ SimpleTranslation/
     换行；否则 `ChatUi.SendDraft()`（自动模式 `Begin`，手动 `SendNow`）。不改 `lineType`、
     不调 `ActivateInputField`，选区保持；IME 组合中（`Input.compositionString` 非空）时放行，
     避免中文输入法用 Enter 确认候选词时误发送。
+    0.6.6 修正：0.6.4 加的 `ChatUi.EnsureLineType`（每帧把 `lineType` 设成 Submit）**没有删掉**，
+    而 `ChatInputResize.ApplyLines` 又按行数把它设成 `SingleLine`/`MultiLineNewline`——两者
+    每帧互相覆盖，TMP 反复重建输入框并全选，`Ctrl+Enter` 的换行/发送都被吃掉。0.6.6 删除
+    `EnsureLineType`，`lineType` 完全交回 `ChatInputResize`，Enter 只由 `OnUpdateSelected`
+    Prefix 接管。`InsertNewline` 删掉“光标前是 `\n` 就不插”的判定（那是空行无法换行的原因）。
+    `ChatUi.EnsurePlaceholderAlignment` 把占位文字设为 `TopLeft`（输入框向下长高时 Y 不动）。
+    自动模式在 EN 标签第二个字母右上角画 7px 圆点（`ChatUi.EnsureAutoDot`，颜色取
+    `_sendButtonImage.color`）。`NewLineCombo`/`SwapNewLineAndSend` 的 section 改为「按键」。
     `ChatUi` 每帧把 `lineType` 固定为 `MultiLineSubmit`，TMP 不再自己插入换行（0.6.1 的
     三连换行就是 TMP 和我们各插一次 + 组合键重复处理）。
     语言面板背景改为 `ChatUi` 的程序化圆角 sprite（20 单位、Sliced）+ `chat-background` 的
@@ -300,7 +308,7 @@ SimpleTranslation/
 
 ---
 
-## 6. 待实机验证（0.6.5，精简）
+## 6. 待实机验证（0.6.6，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -330,13 +338,16 @@ SimpleTranslation/
 11. Enter 发送：默认配置下按 Enter 直接发送；自动模式下先翻译再发出（日志 `send guard: ...`）。
     0.6.5 由 `PatchChatInputFieldUpdate` 在 `OnUpdateSelected` Prefix 里接管 Enter（跳过 TMP
     当帧），不再改 `lineType`。
-12. 换行：`Ctrl+Enter` 只插一次换行、不选中整行、焦点保持；`SwapNewLineAndSend=true` 后
-    Enter 换行、`Ctrl+Enter` 发送；中文输入法候选词确认不受影响。
+12. 换行：`Ctrl+Enter` 只插一次换行、不选中整行、焦点保持；空行（连续两个换行）也能再插；
+    `SwapNewLineAndSend=true` 后 Enter 换行、`Ctrl+Enter` 发送；中文输入法候选词确认不受影响。
+13. 输入框占位文字「Chat/聊天」在 1→多行拖动时 Y 不变；自动模式 EN 按钮第二个字母右上角
+    出现与发送按钮同色的圆点，切回手动消失。
+14. GravyMenu 的「按键」组里有「换行键」「交换换行/发送键」。
 13. ESC：自动翻译中按 ESC 只取消翻译，不打开/关闭游戏侧边菜单或聊天栏。
-14. 语言下拉框：点「自动/手动」能正常切换并关闭；点面板外关闭；背景与聊天框同款。
-15. 启动无 F8 设置窗；`UI/Hotkey`、`ReverseHotkey`、`NewLineHotkey` 配置不再出现。
-16. 切输入框：其他模组/零件输入框的 `lineType` 不受影响（patch 只处理挂在 `MultiplayerChatScript` 下的 TMP）。
-17. 其它：中文字体无方块；`BepInEx/plugins` 无重复 DLL。
+15. 语言下拉框：点「自动/手动」能正常切换并关闭；点面板外关闭；背景与聊天框同款。
+16. 启动无 F8 设置窗；`UI/Hotkey`、`ReverseHotkey`、`NewLineHotkey` 配置不再出现。
+17. 切输入框：其他模组/零件输入框的 `lineType` 不受影响（patch 只处理挂在 `MultiplayerChatScript` 下的 TMP）。
+18. 其它：中文字体无方块；`BepInEx/plugins` 无重复 DLL。
 
 ---
 
@@ -384,7 +395,8 @@ SimpleTranslation/
 | `0.6.2` / `0a355e68` | 去掉物理兜底与 F8 设置窗；换行改组合键；下拉选模式/点外关闭 |
 | `0.6.3` / `68259d11` | ESC 取消自动翻译时吞掉游戏输入；纯 `Enter` 换行键失效；下拉首帧不误关 |
 | `0.6.4` / `c75e5f28` | 强制聊天 TMP `MultiLineSubmit`（Enter 真正提交/发送）；下拉用射线判点外；换行键改下拉 |
-| `0.6.5` / `d704f881` | 改为 `OnUpdateSelected` Prefix 拦截 Enter 并自行处理（不再改 lineType，避免全选）（最新） |
+| `0.6.5` / `d704f881` | 改为 `OnUpdateSelected` Prefix 拦截 Enter 并自行处理（不再改 lineType，避免全选） |
+| `0.6.6` / `5b316445` | 删除残留的 `EnsureLineType`（与 `ChatInputResize` 打架/全选）；空行可换行；占位文字 Y 固定；自动模式蓝点（最新） |
 
 最新：`build/SimpleTranslation.dll`，260,608 字节，
 SHA256 `d258837859c95df766f623eaa07dc83655e385a14201e6a5b1cf27bae2bd80cb`。

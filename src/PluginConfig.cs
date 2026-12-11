@@ -155,13 +155,13 @@ namespace SimpleTranslation
             NewLineCombo = config.Bind("Translation", "NewLineCombo", "Ctrl+Enter",
                 WithOptions(
                     "聊天输入框的换行键（插件直接检测，不走原版按键绑定；原版按键页不能绑定纯修饰键组合）。",
-                    "翻译接口", "换行键",
+                    "按键", "换行键",
                     new AcceptableValueList<string>(
                         "Ctrl+Enter", "Shift+Enter", "Alt+Enter", "Ctrl+Shift+Enter", "KeypadEnter")));
 
             SwapNewLineAndSend = config.Bind("Translation", "SwapNewLineAndSend", false,
                 Label("交换换行键与发送键：开启后 Enter 在输入框插入换行，换行键改为发送。",
-                    "翻译接口", "交换换行/发送键"));
+                    "按键", "交换换行/发送键"));
 
             Proxy = config.Bind("Translation", "Proxy", "",
                 Label("可选：HTTP 代理地址，例如 http://127.0.0.1:7890（Clash 默认端口）。留空=跟随系统代理；"

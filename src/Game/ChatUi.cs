@@ -20,6 +20,7 @@ namespace SimpleTranslation
         private static MultiplayerChatScript _script;
         private static InputWidget _lastChatInput;
         private static TextMeshProUGUI _label;
+        private static Image _autoDot;
         private static Scrollbar _inputScrollbar;
         private static RectTransform _langButtonRect;
         private static RectTransform _sendButtonRect;
@@ -156,16 +157,16 @@ namespace SimpleTranslation
                 // never break the game's UI loop
             }
 
-            EnsureLineType();
+            EnsurePlaceholderAlignment();
+            EnsureAutoDot();
         }
 
         /// <summary>
-        /// The chat input must submit on Enter without inserting a line break:
-        /// the plugin inserts line breaks itself for the newline combo. On a
-        /// MultiLineNewline field TMP would add its own break and the combo
-        /// would then insert a second one.
+        /// The input placeholder ("Chat") is vertically centred in the field,
+        /// so resizing the input (more lines) moved it up/down. Top alignment
+        /// keeps its Y fixed while the field grows downward.
         /// </summary>
-        private static void EnsureLineType()
+        private static void EnsurePlaceholderAlignment()
         {
             var input = _lastChatInput;
             if (input == null || input.gameObject == null)
@@ -174,13 +175,90 @@ namespace SimpleTranslation
             }
 
             var field = input != null ? input.Input : null;
-            if (field == null ||
-                field.lineType == TMP_InputField.LineType.MultiLineSubmit)
+            var placeholder = field != null ? field.placeholder as TMP_Text : null;
+            if (placeholder == null)
             {
                 return;
             }
 
-            field.lineType = TMP_InputField.LineType.MultiLineSubmit;
+            if (placeholder.alignment != TextAlignmentOptions.TopLeft)
+            {
+                placeholder.alignment = TextAlignmentOptions.TopLeft;
+            }
+        }
+
+        /// <summary>
+        /// In auto mode a small dot is drawn at the top-right of the second
+        /// letter of the EN label, in the send button's background colour.
+        /// </summary>
+        private static void EnsureAutoDot()
+        {
+            if (_label == null || _label.gameObject == null)
+            {
+                return;
+            }
+
+            if (_autoDot == null || _autoDot.gameObject == null ||
+                _autoDot.rectTransform.parent != _label.rectTransform)
+            {
+                CreateAutoDot();
+            }
+
+            if (_autoDot == null)
+            {
+                return;
+            }
+
+            var show = AutoSend.IsAuto;
+            if (_autoDot.gameObject.activeSelf != show)
+            {
+                _autoDot.gameObject.SetActive(show);
+            }
+
+            if (!show)
+            {
+                return;
+            }
+
+            var color = _sendButtonImage != null
+                ? _sendButtonImage.color
+                : new Color(0.35f, 0.75f, 1f, 1f);
+            color.a = 1f;
+            if (_autoDot.color != color)
+            {
+                _autoDot.color = color;
+            }
+
+            _label.ForceMeshUpdate();
+            var info = _label.textInfo;
+            if (info != null && info.characterCount > 0)
+            {
+                var index = info.characterCount > 1 ? 1 : info.characterCount - 1;
+                var ch = info.characterInfo[index];
+                _autoDot.rectTransform.localPosition =
+                    new Vector3(ch.topRight.x + 1f, ch.topRight.y + 1f, 0f);
+            }
+        }
+
+        private static void CreateAutoDot()
+        {
+            if (_autoDot != null && _autoDot.gameObject != null)
+            {
+                UnityEngine.Object.Destroy(_autoDot.gameObject);
+            }
+
+            var go = new GameObject("AutoDot");
+            var rect = go.AddComponent<RectTransform>();
+            rect.SetParent(_label.rectTransform, false);
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(7f, 7f);
+
+            var image = go.AddComponent<Image>();
+            image.sprite = CircleSprite;
+            image.raycastTarget = false;
+            _autoDot = image;
         }
 
         /// <summary>
@@ -559,13 +637,8 @@ namespace SimpleTranslation
             var text = field.text ?? string.Empty;
             var caret = Mathf.Clamp(field.caretPosition, 0, text.Length);
 
-            // If TMP already inserted a break this frame (line type was still
-            // MultiLineNewline), do not add a second one.
-            if (caret > 0 && text[caret - 1] == '\n')
-            {
-                return true;
-            }
-
+            // Always insert, even on an empty line: a caret that follows a
+            // newline is a valid place to add another one.
             field.text = text.Insert(caret, "\n");
             // Put the caret after the new break without forcing a reselect:
             // ActivateInputField on an already focused field selected the whole
