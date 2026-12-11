@@ -567,13 +567,32 @@ namespace SimpleTranslation
             }
 
             field.text = text.Insert(caret, "\n");
+            // Put the caret after the new break without forcing a reselect:
+            // ActivateInputField on an already focused field selected the whole
+            // line on the TMP build this game uses.
+            field.selectionAnchorPosition = caret + 1;
+            field.selectionFocusPosition = caret + 1;
             field.caretPosition = caret + 1;
-            field.stringPosition = caret + 1;
-            field.selectionAnchorPosition = field.caretPosition;
-            field.selectionFocusPosition = field.caretPosition;
-            field.ActivateInputField();
             SimpleTranslationPlugin.DebugLog("newline inserted at " + caret);
             return true;
+        }
+
+        /// <summary>Sends the current draft through auto mode or directly.</summary>
+        internal static void SendDraft()
+        {
+            var text = ReadInput();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return;
+            }
+
+            if (AutoSend.IsAuto)
+            {
+                AutoSend.Begin(text);
+                return;
+            }
+
+            AutoSend.SendNow(text);
         }
 
         /// <summary>

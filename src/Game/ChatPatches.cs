@@ -171,18 +171,17 @@ namespace SimpleTranslation
                     + " auto=" + AutoSend.IsAuto
                     + " message='" + message + "'");
 
-                if (combo != null && combo.IsHeld())
-                {
-                    // The newline combo also reaches TMP_InputField's onSubmit.
-                    // ChatUi.HandleNewLineCombo already inserted the break (or
-                    // sent, when the keys are swapped), so swallow this submit.
-                    return false;
-                }
-
                 if (fromButton)
                 {
                     // The button path was already handled by PatchOnSendClicked.
                     return true;
+                }
+
+                if (combo != null && combo.IsHeld())
+                {
+                    // Enter is handled in PatchChatInputFieldUpdate; this guards
+                    // any other path into SendChatMessage while the combo is held.
+                    return false;
                 }
 
                 if (settings == null || string.IsNullOrWhiteSpace(message))
@@ -220,35 +219,68 @@ namespace SimpleTranslation
     /// close handler does not react to the same key press.
     /// </summary>
     /// <summary>
-    /// TMP decides on Enter inside OnUpdateSelected using its lineType. The
-    /// game keeps the chat field on MultiLineNewline, where Enter inserts a
-    /// line break and never submits - that made the send guard (and auto mode)
-    /// unreachable and doubled our newline insertions. Force the submit line
-    /// type right before TMP processes the key.
+    /// The game keeps the chat field on MultiLineNewline, where TMP's
+    /// OnUpdateSelected turns Enter into a line break and never submits. Instead
+    /// of fighting the line type (changing it rebuilt the field and selected the
+    /// whole line), handle Enter/Ctrl+Enter here and skip TMP's handling for
+    /// that frame:
+    ///   - newline combo -> insert one line break
+    ///   - SwapNewLineAndSend -> Enter inserts a line break
+    ///   - otherwise Enter sends the draft (auto mode translates first)
     /// </summary>
     [HarmonyPatch(typeof(TMP_InputField), "OnUpdateSelected")]
     internal static class PatchChatInputFieldUpdate
     {
-        private static void Prefix(TMP_InputField __instance)
+        private static bool Prefix(TMP_InputField __instance)
         {
             try
             {
                 if (__instance == null ||
-                    __instance.lineType == TMP_InputField.LineType.MultiLineSubmit)
+                    __instance.GetComponentInParent<MultiplayerChatScript>() == null)
                 {
-                    return;
+                    return true;
                 }
 
-                if (__instance.GetComponentInParent<MultiplayerChatScript>() == null)
+                var settings = SimpleTranslationPlugin.Settings;
+                if (settings == null)
                 {
-                    return;
+                    return true;
                 }
 
-                __instance.lineType = TMP_InputField.LineType.MultiLineSubmit;
+                // An IME composition (e.g. Chinese input) also confirms with
+                // Enter; let TMP/IME handle that key instead of sending.
+                if (Input.compositionString.Length > 0)
+                {
+                    return true;
+                }
+
+                if (!Input.GetKeyDown(KeyCode.Return) &&
+                    !Input.GetKeyDown(KeyCode.KeypadEnter))
+                {
+                    return true;
+                }
+
+                var combo = settings.ResolveNewLineCombo();
+                if (combo != null && combo.IsHeld())
+                {
+                    ChatUi.InsertNewline();
+                    return false;
+                }
+
+                if (settings.SwapNewLineAndSend.Value)
+                {
+                    ChatUi.InsertNewline();
+                    return false;
+                }
+
+                ChatUi.SendDraft();
+                return false;
             }
-            catch
+            catch (Exception ex)
             {
-                // never break the game's input handling
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "SimpleTranslation: chat input key handling failed: " + ex);
+                return true;
             }
         }
     }

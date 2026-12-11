@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.6.4**，构建 `c75e5f28`（256,000 字节）。
-> HANDOFF 最后修订：2026-12（0.6.4：TMP 行类型强制 Submit；下拉射线判点外；换行键下拉）。
+> 最新：版本 **0.6.5**，构建 `d704f881`（256,000 字节）。
+> HANDOFF 最后修订：2026-12（0.6.5：改为拦截 TMP Enter，不再改 lineType/不全选）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -287,6 +287,12 @@ SimpleTranslation/
     时不重复插。语言下拉的关闭改由 `EventSystem.RaycastAll` 命中判断（点面板内任何 Graphic
     都算内部），不再依赖根 Rect（布局首帧为 0 会误判成点外）。`NewLineCombo` 改为下拉：
     Ctrl+Enter / Shift+Enter / Alt+Enter / Ctrl+Shift+Enter / KeypadEnter。
+    0.6.5 修正：强制 `lineType` 会重建输入框并**全选当前行**（改行类型时 TMP 重置选区），而且
+    Ctrl+Enter 全选、无法换行/发送。改为 `OnUpdateSelected` **Prefix 拦截 Enter 并返回 false**
+    （跳过 TMP 当帧处理），自己处理：组合键 → 插入一次换行；`SwapNewLineAndSend` → Enter
+    换行；否则 `ChatUi.SendDraft()`（自动模式 `Begin`，手动 `SendNow`）。不改 `lineType`、
+    不调 `ActivateInputField`，选区保持；IME 组合中（`Input.compositionString` 非空）时放行，
+    避免中文输入法用 Enter 确认候选词时误发送。
     `ChatUi` 每帧把 `lineType` 固定为 `MultiLineSubmit`，TMP 不再自己插入换行（0.6.1 的
     三连换行就是 TMP 和我们各插一次 + 组合键重复处理）。
     语言面板背景改为 `ChatUi` 的程序化圆角 sprite（20 单位、Sliced）+ `chat-background` 的
@@ -294,7 +300,7 @@ SimpleTranslation/
 
 ---
 
-## 6. 待实机验证（0.6.4，精简）
+## 6. 待实机验证（0.6.5，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -321,12 +327,11 @@ SimpleTranslation/
     手动模式下点发送立即发出（不翻译）；自动模式下点发送先转蓝圈、译文到达后自动发出并
     清空输入；翻译中按 ESC 取消（输入保留、迟到结果不覆盖）；失败红圈时不发送不清空；
     自动模式按 F7 无反应；切回手动后 F7 恢复。
-11. Enter 发送：默认配置（`SwapNewLineAndSend=false`、`NewLineCombo=Ctrl+Enter`）下按
-    Enter 直接发送；自动模式下先翻译再发出（日志 `send guard: ... button=False swap=False combo=False`）。
-    0.6.4 的关键是 `PatchChatInputFieldUpdate` 在 TMP `OnUpdateSelected` 前把聊天输入框强制成
-    `MultiLineSubmit`——之前游戏保持 `MultiLineNewline`，Enter 只插换行、根本不触发 onSubmit。
-12. 换行：`Ctrl+Enter` 只插一次换行且保持焦点（`InsertNewline` 检测光标前已有 `\n` 时不重复插）；
-    `SwapNewLineAndSend=true` 后 Enter 换行、`Ctrl+Enter` 发送。
+11. Enter 发送：默认配置下按 Enter 直接发送；自动模式下先翻译再发出（日志 `send guard: ...`）。
+    0.6.5 由 `PatchChatInputFieldUpdate` 在 `OnUpdateSelected` Prefix 里接管 Enter（跳过 TMP
+    当帧），不再改 `lineType`。
+12. 换行：`Ctrl+Enter` 只插一次换行、不选中整行、焦点保持；`SwapNewLineAndSend=true` 后
+    Enter 换行、`Ctrl+Enter` 发送；中文输入法候选词确认不受影响。
 13. ESC：自动翻译中按 ESC 只取消翻译，不打开/关闭游戏侧边菜单或聊天栏。
 14. 语言下拉框：点「自动/手动」能正常切换并关闭；点面板外关闭；背景与聊天框同款。
 15. 启动无 F8 设置窗；`UI/Hotkey`、`ReverseHotkey`、`NewLineHotkey` 配置不再出现。
@@ -378,7 +383,8 @@ SimpleTranslation/
 | `0.6.1` / `d2588378` | 回车发送也走自动翻译；换行绑定键/交换开关；语言面板聊天框同款背景 |
 | `0.6.2` / `0a355e68` | 去掉物理兜底与 F8 设置窗；换行改组合键；下拉选模式/点外关闭 |
 | `0.6.3` / `68259d11` | ESC 取消自动翻译时吞掉游戏输入；纯 `Enter` 换行键失效；下拉首帧不误关 |
-| `0.6.4` / `c75e5f28` | 强制聊天 TMP `MultiLineSubmit`（Enter 真正提交/发送）；下拉用射线判点外；换行键改下拉（最新） |
+| `0.6.4` / `c75e5f28` | 强制聊天 TMP `MultiLineSubmit`（Enter 真正提交/发送）；下拉用射线判点外；换行键改下拉 |
+| `0.6.5` / `d704f881` | 改为 `OnUpdateSelected` Prefix 拦截 Enter 并自行处理（不再改 lineType，避免全选）（最新） |
 
 最新：`build/SimpleTranslation.dll`，260,608 字节，
 SHA256 `d258837859c95df766f623eaa07dc83655e385a14201e6a5b1cf27bae2bd80cb`。

@@ -412,7 +412,7 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.6.4 loaded.
+   SimpleTranslation 0.6.5 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
@@ -445,9 +445,10 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
     点发送/按 Enter 都先转蓝圈、译文到达后自动发出并清空；翻译中 ESC 取消（输入保留）；
     失败红圈时不发送不清空；自动模式 F7 无反应，切回手动恢复。
 15. Enter 发送：默认 `SwapNewLineAndSend=false`、`NewLineCombo=Ctrl+Enter` 时 Enter 直接发送
-    （自动模式下先翻译）；0.6.4 起强制聊天输入框 `lineType=MultiLineSubmit`，Enter 会真正
-    触发 `onSubmit`（日志 `send guard: ...`）。
-16. 换行：`Ctrl+Enter` 只插一次换行、焦点保持；`SwapNewLineAndSend=true` 后 Enter 换行。
+    （自动模式下先翻译）；0.6.5 在 `TMP_InputField.OnUpdateSelected` 前接管 Enter，不再改
+    `lineType`，不会全选。
+16. 换行：`Ctrl+Enter` 只插一次换行、不选中整行、焦点保持；中文输入法候选词确认不受影响；
+    `SwapNewLineAndSend=true` 后 Enter 换行。
 17. ESC：自动翻译中按 ESC 只取消翻译，不打开/关闭游戏侧边菜单。
 18. 语言下拉：点「自动/手动」能切换并关闭；点面板外关闭（射线命中判断，点面板内任何按钮
     都不会被误关）；按键页只剩 `Translate Chat Input`。
