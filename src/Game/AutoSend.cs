@@ -29,6 +29,8 @@ namespace SimpleTranslation
         private static float _since;
         private static bool _sending;
         private static bool _fromButton;
+        private static bool _readingEscape;
+        private static int _escCanceledFrame = -1;
         private static MethodInfo _sendMethod;
 
         public static bool IsAuto
@@ -114,11 +116,17 @@ namespace SimpleTranslation
                 return;
             }
 
-            if (Input.GetKeyDown(KeyCode.Escape))
+            // Read ESC without the shared Input patch swallowing our own call.
+            _readingEscape = true;
+            var escape = Input.GetKeyDown(KeyCode.Escape);
+            _readingEscape = false;
+
+            if (escape)
             {
                 _translating = false;
                 _canceled = _text;
                 _text = null;
+                _escCanceledFrame = Time.frameCount;
                 ChatUi.HideReverseStatus();
                 SimpleTranslationPlugin.DebugLog("auto send: canceled by ESC, draft kept");
             }
@@ -166,6 +174,28 @@ namespace SimpleTranslation
             return false;
         }
 
+        /// <summary>True while AutoSend itself is reading ESC (bypasses the input patch).</summary>
+        internal static bool IsReadingEscape
+        {
+            get { return _readingEscape; }
+        }
+
+        /// <summary>
+        /// True while ESC belongs to the auto-send cancel: the pending
+        /// translation (before Tick runs) or the same frame Tick canceled it.
+        /// Used by the Input.GetKeyDown patch so ESC does not also open/close
+        /// the game's side menu.
+        /// </summary>
+        internal static bool ShouldSwallowEscape()
+        {
+            if (_readingEscape)
+            {
+                return false;
+            }
+
+            return _translating || Time.frameCount == _escCanceledFrame;
+        }
+
         public static void Reset()
         {
             _translating = false;
@@ -173,6 +203,7 @@ namespace SimpleTranslation
             _canceled = null;
             _sending = false;
             _fromButton = false;
+            _escCanceledFrame = -1;
         }
 
         /// <summary>

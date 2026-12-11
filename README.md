@@ -255,9 +255,10 @@ Endpoint = "https://api.mymemory.translated.net/get"
 - 自动模式下反向翻译的绑定键（`F7` / 自定义键）不生效，避免手动重复翻译；
 - 模式按钮与手动模式互斥，切换后 `●` 标记跟随；面板顶端位置不变，下方语言列表向下让位。
 - **回车发送也生效**：按钮和 `Enter` 都走同一个发送守卫，自动模式下两者都会先翻译；
-- **换行键**：`Translation/NewLineCombo`（默认 `Ctrl+Enter`）由插件直接检测（原版按键页
-  不能绑定纯修饰键组合），聊天框聚焦时插入换行并保持焦点；`Translation/SwapNewLineAndSend
-  = true` 后 `Enter` 换行、组合键发送；
+- **换行键**：`Translation/NewLineCombo`（默认 `Ctrl+Enter`，`Enter` 会自动当作 `Return`；
+  纯 `Enter` 会被忽略，避免主 Enter 变成换行）由插件直接检测（原版按键页不能绑定纯修饰键
+  组合），聊天框聚焦时插入换行并保持焦点；`Translation/SwapNewLineAndSend = true` 后
+  `Enter` 换行、组合键发送；
 - 语言下拉框背景与聊天框同款（半透明深色 + 20 单位圆角），不再是直角黑框。
 
 ### 3.10 自定义 HTTP 接口
@@ -411,7 +412,7 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.6.2 loaded.
+   SimpleTranslation 0.6.3 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
@@ -443,9 +444,11 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
 14. 反向自动模式：语言菜单顶部「反向翻译模式」+「自动/手动」，`●` 互斥切换；自动模式下
     点发送/按 Enter 都先转蓝圈、译文到达后自动发出并清空；翻译中 ESC 取消（输入保留）；
     失败红圈时不发送不清空；自动模式 F7 无反应，切回手动恢复。
-15. 换行：聊天框聚焦按 `Ctrl+Enter` 只插入一次换行、焦点保持；`SwapNewLineAndSend=true`
-    后 Enter 换行、`Ctrl+Enter` 发送。语言下拉背景为圆角半透明深色。
-16. 语言下拉：选「自动/手动」后立即关闭；点面板外关闭；按键页只剩 `Translate Chat Input`。
+15. Enter 发送：默认 `SwapNewLineAndSend=false`、`NewLineCombo=Ctrl+Enter` 时 Enter 直接发送
+    （自动模式下先翻译）；启动日志有 `newline combo=... swap newline/send=...` 可确认。
+16. 换行：`Ctrl+Enter` 只插一次换行、焦点保持；`SwapNewLineAndSend=true` 后 Enter 换行。
+17. ESC：自动翻译中按 ESC 只取消翻译，不打开/关闭游戏侧边菜单。
+18. 语言下拉：点「自动/手动」能切换并关闭；点面板外关闭；按键页只剩 `Translate Chat Input`。
 13. 打开服务器浏览器并选中一个带简介的服务器：标题 `Server Description` 右侧应出现亮灰色
     方形翻译按钮；点一下简介变成译文，再点一下还原原文；切换服务器时按钮跟随标题且不遮挡
     其它控件；`OtherTranslation/ServerDescription=false` 时不显示按钮。

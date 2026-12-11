@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 namespace SimpleTranslation
@@ -82,6 +82,14 @@ namespace SimpleTranslation
                         continue;
                 }
 
+                // "Enter" is not a Unity KeyCode (the main keyboard key is
+                // Return); accept it as a friendly alias.
+                if (string.Equals(part, "enter", StringComparison.OrdinalIgnoreCase))
+                {
+                    combo.Key = KeyCode.Return;
+                    continue;
+                }
+
                 try
                 {
                     combo.Key = (KeyCode)Enum.Parse(typeof(KeyCode), part, true);
@@ -90,6 +98,14 @@ namespace SimpleTranslation
                 {
                     combo.Key = KeyCode.None;
                 }
+            }
+
+            // A bare main-Enter "newline key" would make Enter stop sending;
+            // the newline key must use a modifier for Return (Ctrl+Enter,
+            // Shift+Enter, ...). KeypadEnter is a different key and stays valid.
+            if (combo.Key == KeyCode.Return && !combo.Ctrl && !combo.Shift && !combo.Alt)
+            {
+                combo.Key = KeyCode.None;
             }
 
             return combo;

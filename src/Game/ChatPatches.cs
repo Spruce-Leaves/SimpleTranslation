@@ -160,8 +160,16 @@ namespace SimpleTranslation
                     return true;
                 }
 
+                var fromButton = AutoSend.ConsumeFromButton();
                 var settings = SimpleTranslationPlugin.Settings;
                 var combo = settings != null ? settings.ResolveNewLineCombo() : null;
+                SimpleTranslationPlugin.DebugLog(
+                    "send guard: button=" + fromButton
+                    + " swap=" + (settings != null && settings.SwapNewLineAndSend.Value)
+                    + " combo=" + (combo != null && combo.IsHeld())
+                    + " auto=" + AutoSend.IsAuto
+                    + " message='" + message + "'");
+
                 if (combo != null && combo.IsHeld())
                 {
                     // The newline combo also reaches TMP_InputField's onSubmit.
@@ -170,7 +178,7 @@ namespace SimpleTranslation
                     return false;
                 }
 
-                if (AutoSend.ConsumeFromButton())
+                if (fromButton)
                 {
                     // The button path was already handled by PatchOnSendClicked.
                     return true;
@@ -202,6 +210,31 @@ namespace SimpleTranslation
                     "SimpleTranslation: send guard failed: " + ex);
                 return true;
             }
+        }
+    }
+
+    /// <summary>
+    /// While an auto-send translation is pending (or was canceled this frame),
+    /// ESC belongs to the plugin: swallow it so the game's side menu or chat
+    /// close handler does not react to the same key press.
+    /// </summary>
+    [HarmonyPatch(typeof(Input), "GetKeyDown", new[] { typeof(KeyCode) })]
+    internal static class PatchInputEscape
+    {
+        private static bool Prefix(KeyCode key, ref bool __result)
+        {
+            if (key != KeyCode.Escape)
+            {
+                return true;
+            }
+
+            if (!AutoSend.ShouldSwallowEscape())
+            {
+                return true;
+            }
+
+            __result = false;
+            return false;
         }
     }
 

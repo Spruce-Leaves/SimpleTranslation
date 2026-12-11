@@ -49,6 +49,7 @@ namespace SimpleTranslation
         private static readonly Handler Callbacks = new Handler();
 
         private static Widget _panel;
+        private static float _openedAt;
         private static readonly Dictionary<string, TMPro.TextMeshProUGUI> ButtonLabels =
             new Dictionary<string, TMPro.TextMeshProUGUI>(StringComparer.Ordinal);
         private static bool _openImGui;
@@ -120,6 +121,7 @@ namespace SimpleTranslation
                 ApplyBackground(_panel);
                 AddButtonLabels(_panel);
                 RefreshModeLabels();
+                _openedAt = Time.unscaledTime;
                 SimpleTranslationPlugin.DebugLog("language menu: native panel opened");
             }
             catch (Exception ex)
@@ -232,6 +234,14 @@ namespace SimpleTranslation
         public static void Tick()
         {
             if (_openImGui || _panel == null || _panel.Rect == null)
+            {
+                return;
+            }
+
+            // The panel is laid out on its first frames; clicking a button
+            // before the rect is valid must not be treated as an outside click
+            // (that closed the menu before the mode button could react).
+            if (Time.unscaledTime - _openedAt < 0.25f)
             {
                 return;
             }

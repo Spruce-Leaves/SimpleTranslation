@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.6.2**，构建 `0a355e68`（253,952 字节）。
-> HANDOFF 最后修订：2026-12（0.6.2：去物理兜底/IMGUI 设置窗；换行改组合键；菜单点外关闭）。
+> 最新：版本 **0.6.3**，构建 `68259d11`（255,488 字节）。
+> HANDOFF 最后修订：2026-12（0.6.3：ESC 不触发游戏菜单；Enter 发送修复；模式按钮可点）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -275,6 +275,11 @@ SimpleTranslation/
     直接读 Unity 输入，原版按键页无法绑定纯修饰键组合）。`Plugin.Update` 在输入框聚焦且
     组合键按下时处理：默认插入 `\n`（按 `TMP_InputField.caretPosition` 插入并
     `ActivateInputField`），交换开启时改为发送（自动模式 `Begin`，手动 `SendNow`）；
+    ESC 取消自动翻译时 `AutoSend.ShouldSwallowEscape()` + `PatchInputEscape`（Harmony patch
+    `UnityEngine.Input.GetKeyDown(KeyCode)`）在翻译中/取消同帧把 Escape 返回 false，
+    游戏侧边菜单/关闭聊天栏不会同时响应；`AutoSend` 自己读 ESC 时用 `_readingEscape` 绕过
+    该 patch。语言下拉 `Tick` 在打开后 0.25s 内不判“点外”（布局未完成的 Rect 会误判，
+    导致点模式按钮先被关闭）。
     `ChatUi` 每帧把 `lineType` 固定为 `MultiLineSubmit`，TMP 不再自己插入换行（0.6.1 的
     三连换行就是 TMP 和我们各插一次 + 组合键重复处理）。
     语言面板背景改为 `ChatUi` 的程序化圆角 sprite（20 单位、Sliced）+ `chat-background` 的
@@ -282,7 +287,7 @@ SimpleTranslation/
 
 ---
 
-## 6. 待实机验证（0.6.2，精简）
+## 6. 待实机验证（0.6.3，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -309,12 +314,14 @@ SimpleTranslation/
     手动模式下点发送立即发出（不翻译）；自动模式下点发送先转蓝圈、译文到达后自动发出并
     清空输入；翻译中按 ESC 取消（输入保留、迟到结果不覆盖）；失败红圈时不发送不清空；
     自动模式按 F7 无反应；切回手动后 F7 恢复。
-11. 回车发送：自动模式下按 Enter 也会先翻译再发出（日志 `auto send: translating`），不再直接发原文。
-12. 换行：聊天框聚焦按 `Ctrl+Enter` 只插一次换行且保持焦点；`SwapNewLineAndSend=true` 后
-    Enter 换行、`Ctrl+Enter` 发送。设置→按键→Other 里只剩 `Translate Chat Input` 一项。
-13. 语言下拉框：选「自动/手动」后立即关闭；点面板外任意位置关闭；背景与聊天框同款。
-14. 启动无 F8 设置窗；`UI/Hotkey`、`ReverseHotkey`、`NewLineHotkey` 配置不再出现。
-15. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
+11. Enter 发送：默认配置（`SwapNewLineAndSend=false`、`NewLineCombo=Ctrl+Enter`）下按
+    Enter 直接发送；自动模式下先翻译再发出（日志 `send guard: ... swap=False combo=False`）。
+12. 换行：`Ctrl+Enter` 只插一次换行且保持焦点；`SwapNewLineAndSend=true` 后 Enter 换行、
+    `Ctrl+Enter` 发送。启动日志会打印 `reverse mode=... newline combo=... swap newline/send=...`。
+13. ESC：自动翻译中按 ESC 只取消翻译，不打开/关闭游戏侧边菜单或聊天栏。
+14. 语言下拉框：点「自动/手动」能正常切换并关闭；点面板外关闭；背景与聊天框同款。
+15. 启动无 F8 设置窗；`UI/Hotkey`、`ReverseHotkey`、`NewLineHotkey` 配置不再出现。
+16. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
 
 ---
 
@@ -359,7 +366,8 @@ SimpleTranslation/
 | `0.5.6` / `ba86d864` | 过滤配置组：整句黑名单/基础拦截/片段黑名单占位 |
 | `0.6.0` / `50ae1952` | 反向翻译自动模式：发送先翻译、ESC 取消、失败不发送；语言菜单顶部模式按钮 |
 | `0.6.1` / `d2588378` | 回车发送也走自动翻译；换行绑定键/交换开关；语言面板聊天框同款背景 |
-| `0.6.2` / `0a355e68` | 去掉物理兜底与 F8 设置窗；换行改组合键；下拉选模式/点外关闭（最新） |
+| `0.6.2` / `0a355e68` | 去掉物理兜底与 F8 设置窗；换行改组合键；下拉选模式/点外关闭 |
+| `0.6.3` / `68259d11` | ESC 取消自动翻译时吞掉游戏输入；纯 `Enter` 换行键失效；下拉首帧不误关（最新） |
 
 最新：`build/SimpleTranslation.dll`，260,608 字节，
 SHA256 `d258837859c95df766f623eaa07dc83655e385a14201e6a5b1cf27bae2bd80cb`。
