@@ -48,6 +48,8 @@ namespace SimpleTranslation
         private static readonly Handler Callbacks = new Handler();
 
         private static Widget _panel;
+        private static readonly Dictionary<string, TMPro.TextMeshProUGUI> ButtonLabels =
+            new Dictionary<string, TMPro.TextMeshProUGUI>(StringComparer.Ordinal);
         private static bool _openImGui;
         private static Rect _window = new Rect(200f, 160f, 220f, 440f);
         private static string _custom = string.Empty;
@@ -65,6 +67,7 @@ namespace SimpleTranslation
         public static void Open(IWidgetContext context, Vector2 screenPosition)
         {
             CloseNative();
+            ButtonLabels.Clear();
             _openImGui = false;
 
             if (context == null || context.Root == null)
@@ -114,6 +117,7 @@ namespace SimpleTranslation
                 _panel.EventHandler = Callbacks;
                 _panel.SetVisible(true);
                 AddButtonLabels(_panel);
+                RefreshModeLabels();
                 SimpleTranslationPlugin.DebugLog("language menu: native panel opened");
             }
             catch (Exception ex)
@@ -182,7 +186,48 @@ namespace SimpleTranslation
 
             ChatUi.RefreshLabel();
             CloseNative();
+            ButtonLabels.Clear();
             _openImGui = false;
+        }
+
+        internal static void SetMode(bool auto)
+        {
+            var settings = SimpleTranslationPlugin.Settings;
+            if (settings == null)
+            {
+                return;
+            }
+
+            settings.ReverseMode.Value = auto ? "auto" : "manual";
+            try
+            {
+                settings.File.Save();
+            }
+            catch
+            {
+                // ignored
+            }
+
+            RefreshModeLabels();
+            SimpleTranslationPlugin.DebugLog(
+                "language menu: reverse mode = " + (auto ? "auto" : "manual"));
+        }
+
+        private static void RefreshModeLabels()
+        {
+            var settings = SimpleTranslationPlugin.Settings;
+            var auto = settings != null && settings.ResolveReverseAuto();
+            SetButtonLabel("mode-auto", auto ? "● 自动" : "自动");
+            SetButtonLabel("mode-manual", auto ? "手动" : "● 手动");
+        }
+
+        private static void SetButtonLabel(string id, string text)
+        {
+            if (ButtonLabels.TryGetValue(id, out var label) &&
+                label != null && label.gameObject != null)
+            {
+                label.text = text;
+            }
         }
 
         internal static void CloseNative()
@@ -282,6 +327,7 @@ namespace SimpleTranslation
             label.alignment = TMPro.TextAlignmentOptions.Center;
             label.raycastTarget = false;
             label.text = caption;
+            ButtonLabels[button.Id] = label;
         }
 
         private static string CaptionFor(string id)
@@ -292,6 +338,10 @@ namespace SimpleTranslation
                     return "应用自定义";
                 case "close-menu":
                     return "关闭";
+                case "mode-auto":
+                    return "自动";
+                case "mode-manual":
+                    return "手动";
             }
 
             if (string.IsNullOrEmpty(id))
@@ -313,6 +363,11 @@ namespace SimpleTranslation
             var offsetX = (screenPosition.x - Screen.width * 0.5f) / scale;
             var offsetY = (Screen.height * 0.5f - screenPosition.y) / scale;
 
+            // The mode header/buttons sit at the very top of the panel. Lower
+            // the panel centre by half their height so the top edge keeps its
+            // position and the existing rows are pushed down instead.
+            const float ModeHeaderHeight = 52f;
+
             var builder = new StringBuilder(8192);
             builder.Append("<Xml>");
             // Base stylesheet supplies the btn/btn-primary/btn-default classes;
@@ -320,10 +375,16 @@ namespace SimpleTranslation
             builder.Append("<Stylesheets><Stylesheet path=\"Xml/Styles\" /></Stylesheets>");
             builder.Append("<Widgets>");
             builder.Append("<Empty id=\"simpletranslation-langmenu\" anchor=\"MiddleCenter\" position=\"")
-                .Append(Mathf.RoundToInt(offsetX)).Append(' ').Append(Mathf.RoundToInt(offsetY))
+                .Append(Mathf.RoundToInt(offsetX)).Append(' ').Append(Mathf.RoundToInt(offsetY - ModeHeaderHeight * 0.5f))
                 .Append("\" width=\"340\" sizeFitter=\"Vertical\">");
             builder.Append("<Image color=\"#000000D0\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
             builder.Append("<VerticalLayout id=\"lang-list\" spacing=\"2\" padding=\"8\" anchor=\"TopStretch\" sizeFitter=\"Vertical\">");
+            // Reverse-translation mode header (auto/manual are mutually exclusive).
+            builder.Append("<Text text=\"反向翻译模式\" fontSize=\"16\" alignment=\"Center\" />");
+            builder.Append("<GridLayout id=\"mode-grid\" constraint=\"FixedColumnCount\" constraintCount=\"2\" cellSize=\"158 26\" spacing=\"2\" padding=\"0\" childAlignment=\"MiddleCenter\" sizeFitter=\"Vertical\">");
+            builder.Append("<Button id=\"mode-auto\" class=\"btn btn-default\" onClick=\"OnLanguageClicked\" />");
+            builder.Append("<Button id=\"mode-manual\" class=\"btn btn-default\" onClick=\"OnLanguageClicked\" />");
+            builder.Append("</GridLayout>");
             builder.Append("<Text text=\"反向翻译目标语言\" fontSize=\"18\" alignment=\"Center\" />");
             if (twoColumns)
             {
@@ -372,7 +433,24 @@ namespace SimpleTranslation
         {
             GUILayout.BeginVertical();
 
-            var current = SimpleTranslationPlugin.Settings?.ReverseTargetLanguage?.Value ?? string.Empty;
+            var settings = SimpleTranslationPlugin.Settings;
+            var auto = settings != null && settings.ResolveReverseAuto();
+            GUILayout.Label("反向翻译模式");
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(auto ? "● 自动" : "自动", GUILayout.Height(22f)))
+            {
+                SetMode(true);
+            }
+
+            if (GUILayout.Button(auto ? "手动" : "● 手动", GUILayout.Height(22f)))
+            {
+                SetMode(false);
+            }
+
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4f);
+
+            var current = settings?.ReverseTargetLanguage?.Value ?? string.Empty;
             for (var i = 0; i < Common.Length; i++)
             {
                 var active = string.Equals(Common[i], current, StringComparison.OrdinalIgnoreCase);
@@ -413,10 +491,24 @@ namespace SimpleTranslation
         {
             public void OnLanguageClicked(Widget widget)
             {
-                if (widget != null && !string.IsNullOrEmpty(widget.Id))
+                if (widget == null || string.IsNullOrEmpty(widget.Id))
                 {
-                    Select(widget.Id);
+                    return;
                 }
+
+                if (string.Equals(widget.Id, "mode-auto", StringComparison.Ordinal))
+                {
+                    SetMode(true);
+                    return;
+                }
+
+                if (string.Equals(widget.Id, "mode-manual", StringComparison.Ordinal))
+                {
+                    SetMode(false);
+                    return;
+                }
+
+                Select(widget.Id);
             }
 
             public void OnCustomClicked(Widget widget)

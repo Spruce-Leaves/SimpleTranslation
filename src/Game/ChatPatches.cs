@@ -92,6 +92,47 @@ namespace SimpleTranslation
         }
     }
 
+    /// <summary>
+    /// Auto reverse-translation mode: sending first translates the draft, then
+    /// AutoSend sends the translation and clears the input. Returning false
+    /// skips the game's own send for this click.
+    /// </summary>
+    [HarmonyPatch(typeof(MultiplayerChatScript), "OnSendClicked")]
+    internal static class PatchOnSendClicked
+    {
+        private static bool Prefix()
+        {
+            try
+            {
+                if (!AutoSend.IsAuto)
+                {
+                    return true;
+                }
+
+                var text = ChatUi.ReadInput();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return true;
+                }
+
+                // A second click while the draft is still translating must not
+                // send the untranslated text.
+                if (AutoSend.IsBusy)
+                {
+                    return false;
+                }
+
+                return !AutoSend.Begin(text);
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "SimpleTranslation: auto send prefix failed: " + ex);
+                return true;
+            }
+        }
+    }
+
     [HarmonyPatch(typeof(MultiplayerChatScript), "SetOpen")]
     internal static class PatchSetOpen
     {

@@ -475,9 +475,29 @@ namespace SimpleTranslation
             get { return _langButtonRect; }
         }
 
+        public static void ShowReverseSpinner()
+        {
+            ChatStatusOverlay.ShowReverseSpinner(_langButtonRect);
+        }
+
         public static void ShowReverseFailure(string error)
         {
             ChatStatusOverlay.ShowReverseFailure(_langButtonRect, error);
+        }
+
+        internal static MultiplayerChatScript GetScript()
+        {
+            var input = ResolveInput();
+            if (input != null)
+            {
+                var owner = input.GetComponentInParent<MultiplayerChatScript>();
+                if (owner != null)
+                {
+                    return owner;
+                }
+            }
+
+            return _script;
         }
 
         public static void HideReverseStatus()

@@ -26,6 +26,7 @@ namespace SimpleTranslation
         public ConfigEntry<bool> LogRequests { get; }
         public ConfigEntry<string> Proxy { get; }
         public ConfigEntry<string> ReverseTargetLanguage { get; }
+        public ConfigEntry<string> ReverseMode { get; }
         public ConfigEntry<string> ReverseHotkey { get; }
 
         public ConfigEntry<string> OpenAiBaseUrl { get; }
@@ -149,6 +150,12 @@ namespace SimpleTranslation
             ReverseTargetLanguage = config.Bind("Translation", "ReverseTargetLanguage", "en-US",
                 Label("反向翻译目标语言：输入框里按翻译键时，把文本翻译成该语言（如 en-US、zh-CN、ja）。",
                     "翻译接口", "反向翻译目标语言"));
+
+            ReverseMode = config.Bind("Translation", "ReverseMode", "manual",
+                WithOptions(
+                    "反向翻译模式：manual=按翻译键/EN 按钮手动翻译输入框；auto=发送时先翻译再发出、发完清空输入（翻译中按 ESC 取消、失败不发送）。",
+                    "翻译接口", "反向翻译模式",
+                    new AcceptableValueList<string>("manual", "auto")));
 
             ReverseHotkey = config.Bind("Translation", "ReverseHotkey", "F7",
                 Label("反向翻译的物理兜底键（Unity KeyCode 名称，如 F7、F6、F8）。"
@@ -320,6 +327,15 @@ namespace SimpleTranslation
             {
                 Provider.Value = normalized;
             }
+        }
+
+        /// <summary>True when auto mode sends the translated draft automatically.</summary>
+        public bool ResolveReverseAuto()
+        {
+            return string.Equals(
+                (ReverseMode.Value ?? "manual").Trim(),
+                "auto",
+                StringComparison.OrdinalIgnoreCase);
         }
 
         public ChatTranslationMode ResolveMode()

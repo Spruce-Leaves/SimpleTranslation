@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.5.6**，构建 `ba86d864`（253,440 字节）。
-> HANDOFF 最后修订：2026-12（0.5.6：过滤配置组）。
+> 最新：版本 **0.6.0**，构建 `50ae1952`（257,536 字节）。
+> HANDOFF 最后修订：2026-12（0.6.0：反向翻译自动模式）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -250,10 +250,21 @@ SimpleTranslation/
     `TranslateWithRetry` 用 `TextFilter.Protect/Restore` 取代原先只看富文本的
     `RichTextProtector.Protect`，片段与 TMP 标签共用一套 `[[n]]` 编号。正则无效只记警告并
     跳过，不会中断翻译；配置变更走 `SettingChanged → TextFilter.Invalidate()`。
+23. **反向翻译自动模式（0.6.0）**：`Translation/ReverseMode`（manual/auto，默认 manual）。
+    语言菜单顶部新增「反向翻译模式」标题 + 互斥按钮「自动/手动」（`mode-auto`/`mode-manual`，
+    选中项 label 前缀 `●`）；XML 面板以 `MiddleCenter` 锚定，插入头部后 `position.y` 减
+    `ModeHeaderHeight/2`（26）保持顶端不动、下方元素下移；IMGUI 回退同样在顶部加一行。
+    自动模式：patch `MultiplayerChatScript.OnSendClicked` Prefix，读输入 → `AutoSend.Begin`
+    （蓝圈 + `EnqueueReverse`）→ 返回 false 阻止本次发送；结果到达时
+    `AutoSend.TryAcceptReverse` 先于 failure 分支执行——成功则写回输入框、反射调用
+    `SendChatMessage(译文)`、清空输入；失败只重置状态（红圈由原路径绘制）不发送不清空；
+    ESC（`Input.GetKeyDown`）取消 → 隐藏蓝圈、保留输入，迟到结果按 `_canceled` 丢弃；
+    30s 超时同样丢弃结果。`_translating` 期间再次点发送被吞掉，避免发出未翻译文本。
+    自动模式关闭 F7：`Plugin.Update` 用 `!AutoSend.IsAuto` 守卫 `TranslateInputPressed`。
 
 ---
 
-## 6. 待实机验证（0.5.6，精简）
+## 6. 待实机验证（0.6.0，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -276,7 +287,11 @@ SimpleTranslation/
 9. 过滤：`FullBlacklist=^!` 时 `!xxx` 整条不翻译；纯数字/符号消息不翻译；默认片段黑名单下
    `hi @bob https://x.com` 译文里 @bob/URL 原样保留（日志里 API 输入是 `hi [[0]] [[1]]`）。
    `TextFilter` 的 20 项离线测试已通过。
-10. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
+10. 反向自动模式：语言菜单顶部标题+自动/手动按钮，切换后 `●` 跟着走且面板顶端位置不变；
+    手动模式下点发送立即发出（不翻译）；自动模式下点发送先转蓝圈、译文到达后自动发出并
+    清空输入；翻译中按 ESC 取消（输入保留、迟到结果不覆盖）；失败红圈时不发送不清空；
+    自动模式按 F7 无反应；切回手动后 F7 恢复。
+11. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
 
 ---
 
@@ -318,10 +333,11 @@ SimpleTranslation/
 | `0.5.3` / `c85424a4` | 名称每帧重写（`RowNames` + `LateTick`/`UpdateView` Postfix）；载具说明切回原文；按钮与关闭按钮等距 |
 | `0.5.4` / `7320ef8c` | 语言排除黑名单：本地语言检测 + `Enqueue`/`TryGetVisible` 双层过滤 |
 | `0.5.5` / `3f8fcb34` | 反向翻译跟随聚焦输入框；`EnsureAlive` 识别注入物被重建；语言按钮重绑 |
-| `0.5.6` / `ba86d864` | 过滤配置组：整句黑名单/基础拦截/片段黑名单占位（最新） |
+| `0.5.6` / `ba86d864` | 过滤配置组：整句黑名单/基础拦截/片段黑名单占位 |
+| `0.6.0` / `50ae1952` | 反向翻译自动模式：发送先翻译、ESC 取消、失败不发送；语言菜单顶部模式按钮（最新） |
 
-最新：`build/SimpleTranslation.dll`，253,440 字节，
-SHA256 `ba86d864c76d03ab1b99f3bbedac558a1605c1e512f386921715b894fe396182`。
+最新：`build/SimpleTranslation.dll`，257,536 字节，
+SHA256 `50ae1952790fa0eb38442c29810c419969b8ecf98b4e56450916d717e938ca7f`。
 
 ---
 

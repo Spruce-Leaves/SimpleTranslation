@@ -1,0 +1,196 @@
+using System;
+using System.Reflection;
+using Assets.Scripts.Flight.UI;
+using HarmonyLib;
+using UnityEngine;
+
+namespace SimpleTranslation
+{
+    /// <summary>
+    /// Auto reverse-translation mode.
+    ///
+    /// Manual mode (default): the translate hotkey / EN button translate the
+    /// draft and write the result back into the input box.
+    ///
+    /// Auto mode: pressing send first translates the draft into
+    /// Translation/ReverseTargetLanguage, then sends the translation and clears
+    /// the input. Pressing ESC while the ring is spinning cancels the pending
+    /// send and keeps the draft; a failed translation never sends or clears.
+    /// The manual translate hotkey is disabled in auto mode.
+    /// </summary>
+    internal static class AutoSend
+    {
+        /// <summary>Give up waiting for the provider; the draft is kept and the late result dropped.</summary>
+        private const float TimeoutSeconds = 30f;
+
+        private static bool _translating;
+        private static string _text;
+        private static string _canceled;
+        private static float _since;
+        private static MethodInfo _sendMethod;
+
+        public static bool IsAuto
+        {
+            get
+            {
+                var settings = SimpleTranslationPlugin.Settings;
+                return settings != null && settings.ResolveReverseAuto();
+            }
+        }
+
+        public static bool IsBusy
+        {
+            get { return _translating; }
+        }
+
+        /// <summary>
+        /// Starts translating a draft that is about to be sent. Returns false
+        /// when nothing was started (empty draft, already busy, no service).
+        /// </summary>
+        public static bool Begin(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || _translating)
+            {
+                return false;
+            }
+
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null)
+            {
+                return false;
+            }
+
+            _translating = true;
+            _text = text;
+            _canceled = null;
+            _since = Time.unscaledTime;
+
+            ChatUi.ShowReverseSpinner();
+            translations.EnqueueReverse(text);
+            SimpleTranslationPlugin.DebugLog("auto send: translating '" + text + "'");
+            return true;
+        }
+
+        /// <summary>
+        /// Per-frame maintenance: ESC cancels a pending auto send (the draft is
+        /// kept), and a stuck request times out instead of blocking sends
+        /// forever.
+        /// </summary>
+        public static void Tick()
+        {
+            if (!_translating)
+            {
+                return;
+            }
+
+            if (Time.unscaledTime - _since > TimeoutSeconds)
+            {
+                _translating = false;
+                _canceled = _text;
+                _text = null;
+                ChatUi.HideReverseStatus();
+                SimpleTranslationPlugin.DebugLog("auto send: timed out, draft kept");
+                return;
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                _translating = false;
+                _canceled = _text;
+                _text = null;
+                ChatUi.HideReverseStatus();
+                SimpleTranslationPlugin.DebugLog("auto send: canceled by ESC, draft kept");
+            }
+        }
+
+        /// <summary>
+        /// Consumes a reverse result for auto mode. Returns true when the result
+        /// was handled here (sent, or dropped after cancel/timeout) so the
+        /// normal "write back to the input box" path must not run.
+        /// </summary>
+        public static bool TryAcceptReverse(TranslationResult result)
+        {
+            if (!result.IsReverse)
+            {
+                return false;
+            }
+
+            if (_translating && string.Equals(result.Original, _text, StringComparison.Ordinal))
+            {
+                _translating = false;
+                _text = null;
+
+                if (result.IsFailure)
+                {
+                    // Keep the red failure ring (the normal failure path draws
+                    // it); never send or clear the draft.
+                    return false;
+                }
+
+                ChatUi.WriteInput(result.Translation);
+                Send(result.Translation);
+                ChatUi.HideReverseStatus();
+                return true;
+            }
+
+            if (_canceled != null &&
+                string.Equals(result.Original, _canceled, StringComparison.Ordinal))
+            {
+                // Canceled / timed out: drop the late result so it can neither
+                // overwrite the draft nor trigger a send.
+                _canceled = null;
+                return true;
+            }
+
+            return false;
+        }
+
+        public static void Reset()
+        {
+            _translating = false;
+            _text = null;
+            _canceled = null;
+        }
+
+        private static void Send(string translation)
+        {
+            if (string.IsNullOrEmpty(translation))
+            {
+                return;
+            }
+
+            var script = ChatUi.GetScript();
+            if (script == null)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "auto send: chat script not found, message not sent");
+                return;
+            }
+
+            try
+            {
+                if (_sendMethod == null)
+                {
+                    _sendMethod = AccessTools.Method(
+                        typeof(MultiplayerChatScript), "SendChatMessage");
+                }
+
+                if (_sendMethod == null)
+                {
+                    SimpleTranslationPlugin.Log?.LogWarning(
+                        "auto send: MultiplayerChatScript.SendChatMessage not found");
+                    return;
+                }
+
+                _sendMethod.Invoke(script, new object[] { translation });
+                ChatUi.WriteInput(string.Empty);
+                SimpleTranslationPlugin.DebugLog("auto send: sent '" + translation + "'");
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "auto send: sending failed: " + ex);
+            }
+        }
+    }
+}

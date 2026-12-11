@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.5.6";
+        public const string PluginVersion = "0.6.0";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -127,6 +127,7 @@ namespace SimpleTranslation
 
                 Translations.Pump(OnTranslationArrived);
                 ChatUi.Tick();
+                AutoSend.Tick();
                 NativeInputActions.Tick();
                 ServerDescriptionTranslation.Tick();
                 MultiplayerSettingsTranslation.Tick();
@@ -138,7 +139,10 @@ namespace SimpleTranslation
                     ChatUi.EnsureAlive();
                 }
 
-                if (NativeInputActions.TranslateInputPressed())
+                // Auto mode turns the manual translate hotkey off: pressing
+                // send performs the translation and the hotkey would send a
+                // second, unsolicited translation.
+                if (!AutoSend.IsAuto && NativeInputActions.TranslateInputPressed())
                 {
                     ChatUi.TranslateInput();
                 }
@@ -183,6 +187,14 @@ namespace SimpleTranslation
         {
             try
             {
+                // Auto mode owns some reverse results (translate-then-send or
+                // a canceled/timed-out draft). Handle them first so a failure
+                // resets the pending state before the generic failure path.
+                if (AutoSend.TryAcceptReverse(result))
+                {
+                    return;
+                }
+
                 // Server description translations are requested by the server
                 // browser; consume them before the chat handlers so a failure
                 // does not register a phantom chat retry state.
@@ -251,6 +263,7 @@ namespace SimpleTranslation
                 ServerDescriptionTranslation.Shutdown();
                 MultiplayerSettingsTranslation.Shutdown();
                 CraftInstructionsTranslation.Shutdown();
+                AutoSend.Reset();
             }
             catch
             {
