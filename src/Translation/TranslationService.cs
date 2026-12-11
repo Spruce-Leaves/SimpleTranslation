@@ -105,6 +105,13 @@ namespace SimpleTranslation
                 return false;
             }
 
+            // Configurable text filter: full-message blacklist and the
+            // "no letters at all" interception run before any request.
+            if (!reverse && TextFilter.ShouldSkip(text))
+            {
+                return false;
+            }
+
             if (!reverse && _cache.TryGet(text, out _))
             {
                 return false;
@@ -136,7 +143,7 @@ namespace SimpleTranslation
         /// </summary>
         public bool TryGetVisible(string text, out string translation)
         {
-            if (LanguageFilter.IsExcluded(text))
+            if (LanguageFilter.IsExcluded(text) || TextFilter.ShouldSkip(text))
             {
                 translation = null;
                 return false;
@@ -277,7 +284,9 @@ namespace SimpleTranslation
                 ? TargetLanguage.Resolve(_config)
                 : request.Target;
 
-            var prepared = RichTextProtector.Protect(text, out var tags);
+            // Fragment blacklist + TMP tags share one placeholder numbering
+            // space, so the restore step can expand both.
+            var prepared = TextFilter.Protect(text, out var tokens);
 
             for (var attempt = 0; attempt <= retries; attempt++)
             {
@@ -300,7 +309,7 @@ namespace SimpleTranslation
                             throw new TranslationException("empty translation");
                         }
 
-                        return RichTextProtector.Restore(translated.Trim(), tags);
+                        return TextFilter.Restore(translated.Trim(), tokens);
                     }
                     catch (Exception ex)
                     {

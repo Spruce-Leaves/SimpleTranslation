@@ -79,6 +79,9 @@ namespace SimpleTranslation
         public ConfigEntry<bool> MultiplayerSettingsTranslation { get; }
         public ConfigEntry<bool> CraftInstructionsTranslation { get; }
 
+        public ConfigEntry<string> FilterFullBlacklist { get; }
+        public ConfigEntry<string> FilterFragmentBlacklist { get; }
+
         public volatile bool ReloadRequested;
 
         public PluginConfig(ConfigFile config)
@@ -297,6 +300,15 @@ namespace SimpleTranslation
                 Label("飞行中载具说明（Craft Instructions）面板：在「自动打开」勾选按钮左侧显示翻译按钮。",
                     "其他翻译", "载具说明翻译"));
 
+            // "过滤" section: text is filtered before it is sent to a provider.
+            FilterFullBlacklist = config.Bind("Filter", "FullBlacklist", "",
+                Label("整句黑名单：分号分隔的 C# 正则；任一匹配则整条消息不翻译（留空=不启用）。例：^!.*;^\\[系统\\]",
+                    "过滤", "整句黑名单"));
+
+            FilterFragmentBlacklist = config.Bind("Filter", "FragmentBlacklist",
+                "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+",
+                Label("片段黑名单：分号分隔的正则；匹配到的片段（如 @玩家名、网址）不翻译，用 [[n]] 占位后原样还原。",
+                    "过滤", "片段黑名单"));
 
             AttachReloadHandlers();
 
@@ -431,6 +443,13 @@ namespace SimpleTranslation
             IndexTranslateUserAgent.SettingChanged += OnReloadSettingChanged;
             Proxy.SettingChanged += OnReloadSettingChanged;
             ExcludedLanguages.SettingChanged += OnExcludedLanguagesChanged;
+            FilterFullBlacklist.SettingChanged += OnFilterChanged;
+            FilterFragmentBlacklist.SettingChanged += OnFilterChanged;
+        }
+
+        private void OnFilterChanged(object sender, EventArgs e)
+        {
+            TextFilter.Invalidate();
         }
 
         private void OnExcludedLanguagesChanged(object sender, EventArgs e)

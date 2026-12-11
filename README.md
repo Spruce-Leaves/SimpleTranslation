@@ -72,6 +72,8 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `General/TargetLanguage` | `auto` | `auto` = 跟随游戏/系统语言；也可写 `zh-CN`、`zh-TW`、`en`、`ja` 等 |
 | `General/BilingualSeparator` | `\n` | 双语模式的分隔符；`\n` 为换行，`\t` 为制表符 |
 | `General/ExcludedLanguages` | `""` | 语言排除黑名单（逗号分隔语言代码，如 `en,ja`）；这些语言的原文不翻译 |
+| `Filter/FullBlacklist` | `""` | 整句黑名单：分号分隔的正则，任一匹配则整条消息不翻译 |
+| `Filter/FragmentBlacklist` | `@[A-Za-z0-9_]+;https?://[^\s]+;www\.[^\s]+` | 片段黑名单：匹配到的片段（@名/网址）不翻译，用 `[[n]]` 占位后还原 |
 | `Translation/Provider` | `openai` | `openai` / `google` / `deepl` / `baidu` / `tencent` / `mymemory` / `custom` |
 | `Translation/BackendPicker` | `true` | GravyMenu 里翻译后端是否用点击展开的列表；`false`=原版 Spinner 循环 |
 | `Translation/Proxy` | `""` | 可选 HTTP 代理，如 `http://127.0.0.1:7890`；留空=跟随系统代理 |
@@ -305,6 +307,35 @@ ResponsePath = "data.translations.0.text"
 - 不翻译时图标灰色，开启后变白；关闭/重开面板、换载具后状态保持；
 - 配置：`OtherTranslation/CraftInstructions`（默认 `true`）。
 
+### 3.13 过滤（整句 / 片段黑名单）
+
+GravyMenu → 简单翻译 → **过滤**：
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `Filter/FullBlacklist` | `""` | 整句黑名单：分号分隔的 C# 正则，任一匹配则**整条消息不翻译** |
+| `Filter/FragmentBlacklist` | `@[A-Za-z0-9_]+;https?://[^\s]+;www\.[^\s]+` | 片段黑名单：分号分隔的正则，匹配到的片段（@玩家名、网址）**不翻译**，用 `[[n]]` 占位后原样还原 |
+
+处理顺序（短路）：
+
+1. **整句黑名单**：任一正则匹配 → 直接跳过，不请求 API；
+2. **基础拦截**：文本没有任何语言字符（`\p{L}` 不匹配：纯数字 / 符号 / 表情）→ 跳过；
+3. **片段黑名单**：匹配片段替换为 `[[0]]`、`[[1]]`…（与 TMP 富文本标签共用编号）；
+4. 把处理后的安全文本发给翻译 API；
+5. **还原**：译文里的占位符还原成原始片段，兼容 `[[0]]`、`[ 0 ]`、`[0]`、`【0】` 等
+   后端改动过的写法。
+
+```toml
+[Filter]
+FullBlacklist = "^!;^\\[系统\\]"
+FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
+```
+
+- 正则无效时只记警告并跳过该条，不会中断翻译；
+- `;` 是分隔符（换行也可以），正则本身需要分号时可写 `\u003B`；
+- 整句黑名单/基础拦截命中时聊天行保持原文，也不会使用旧缓存译文（改配置后新消息立即生效）；
+- 片段黑名单对反向翻译（输入框）同样生效，@名/网址不会被翻掉。
+
 ---
 
 ## 4. 中文字体
@@ -366,7 +397,7 @@ ResponsePath = "data.translations.0.text"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.5.5 loaded.
+   SimpleTranslation 0.5.6 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
@@ -392,6 +423,9 @@ ResponsePath = "data.translations.0.text"
 11. `BepInEx/plugins` 下没有重复的 `SimpleTranslation*.dll`。
 12. 在 `ExcludedLanguages` 里填 `en` 后重启/重连：英文消息保持原文、日志里没有对应
     `[原文] => [译文]`；中文/日文消息仍照常翻译。清空后恢复。
+13. 过滤：`FullBlacklist=^!` 时 `!xxx` 整条不翻译；纯数字/符号消息不翻译；默认片段黑名单下
+    `hi @bob https://x.com` 的译文里 `@bob` 和 URL 原样保留（`LogRequests=true` 时 API
+    输入是 `hi [[0]] [[1]]`）。
 13. 打开服务器浏览器并选中一个带简介的服务器：标题 `Server Description` 右侧应出现亮灰色
     方形翻译按钮；点一下简介变成译文，再点一下还原原文；切换服务器时按钮跟随标题且不遮挡
     其它控件；`OtherTranslation/ServerDescription=false` 时不显示按钮。

@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.5.5**，构建 `3f8fcb34`（249,856 字节）。
-> HANDOFF 最后修订：2026-12（0.5.5：反向翻译跟随聚焦输入框）。
+> 最新：版本 **0.5.6**，构建 `ba86d864`（253,440 字节）。
+> HANDOFF 最后修订：2026-12（0.5.6：过滤配置组）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -242,10 +242,18 @@ SimpleTranslation/
     返回 false（配置改之前已缓存的译文也不再显示）。聊天/简介/名称/载具说明/设置页都改用
     `TryGetVisible`；各 `Start*` 先判 `LanguageFilter.IsExcluded` 早退，且只在 `Enqueue`
     返回 true 后才置 pending / 显示加载环（否则排除的语言会留一个 30s 超时环）。
+22. **过滤配置组（0.5.6）**：`Filter/FullBlacklist`（整句黑名单，分号分隔正则，任一匹配
+    整条不翻译）与 `Filter/FragmentBlacklist`（片段黑名单，默认 `@name`/`http(s)://`/`www.`，
+    匹配片段替换为 `[[n]]` 占位，翻译后原样还原）。执行顺序：整句黑名单 → `\p{L}` 基础拦截
+    （纯数字/符号/表情不翻译）→ 片段/富文本统一占位 → 发送 → 还原。实现在
+    `TextFilter`（`ShouldSkip` 在 `EnqueueCore` 和 `TryGetVisible` 两处短路，避免旧缓存被显示）；
+    `TranslateWithRetry` 用 `TextFilter.Protect/Restore` 取代原先只看富文本的
+    `RichTextProtector.Protect`，片段与 TMP 标签共用一套 `[[n]]` 编号。正则无效只记警告并
+    跳过，不会中断翻译；配置变更走 `SettingChanged → TextFilter.Invalidate()`。
 
 ---
 
-## 6. 待实机验证（0.5.5，精简）
+## 6. 待实机验证（0.5.6，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -265,7 +273,10 @@ SimpleTranslation/
 8. 反向翻译长会话：多次进出飞行/换服务器后，输入框打字 + F7 仍能翻译写回；EN 按钮能打开
    语言菜单且面板在屏幕内可点；日志出现 `chat ui: following the focused input to a new chat
    bar` / `lang btn: rebound to the live chat bar` 即走了新路径。
-9. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
+9. 过滤：`FullBlacklist=^!` 时 `!xxx` 整条不翻译；纯数字/符号消息不翻译；默认片段黑名单下
+   `hi @bob https://x.com` 译文里 @bob/URL 原样保留（日志里 API 输入是 `hi [[0]] [[1]]`）。
+   `TextFilter` 的 20 项离线测试已通过。
+10. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
 
 ---
 
@@ -306,10 +317,11 @@ SimpleTranslation/
 | `0.5.2` / `82727acc` | `RepaintNames` 直写列表译名；载具说明翻译 |
 | `0.5.3` / `c85424a4` | 名称每帧重写（`RowNames` + `LateTick`/`UpdateView` Postfix）；载具说明切回原文；按钮与关闭按钮等距 |
 | `0.5.4` / `7320ef8c` | 语言排除黑名单：本地语言检测 + `Enqueue`/`TryGetVisible` 双层过滤 |
-| `0.5.5` / `3f8fcb34` | 反向翻译跟随聚焦输入框；`EnsureAlive` 识别注入物被重建；语言按钮重绑（最新） |
+| `0.5.5` / `3f8fcb34` | 反向翻译跟随聚焦输入框；`EnsureAlive` 识别注入物被重建；语言按钮重绑 |
+| `0.5.6` / `ba86d864` | 过滤配置组：整句黑名单/基础拦截/片段黑名单占位（最新） |
 
-最新：`build/SimpleTranslation.dll`，249,856 字节，
-SHA256 `3f8fcb34753b658dd09e75f484f47a943c4de202ba496b4b5b8032d1d50f8508`。
+最新：`build/SimpleTranslation.dll`，253,440 字节，
+SHA256 `ba86d864c76d03ab1b99f3bbedac558a1605c1e512f386921715b894fe396182`。
 
 ---
 

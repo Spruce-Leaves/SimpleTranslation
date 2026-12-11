@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
@@ -44,6 +44,25 @@ namespace SimpleTranslation
 
             tags = collected;
             return result;
+        }
+
+        /// <summary>
+        /// Replaces TMP tags with [[n]] placeholders appended to an existing
+        /// token list (used by TextFilter so fragments and tags share one
+        /// numbering space).
+        /// </summary>
+        internal static string ProtectInto(string text, List<string> sink)
+        {
+            if (string.IsNullOrEmpty(text) || sink == null || text.IndexOf('<') < 0)
+            {
+                return text;
+            }
+
+            return TagPattern.Replace(text, match =>
+            {
+                sink.Add(match.Value);
+                return "[[" + (sink.Count - 1) + "]]";
+            });
         }
 
         public static string Restore(string text, List<string> tags)
