@@ -558,6 +558,14 @@ namespace SimpleTranslation
 
             var text = field.text ?? string.Empty;
             var caret = Mathf.Clamp(field.caretPosition, 0, text.Length);
+
+            // If TMP already inserted a break this frame (line type was still
+            // MultiLineNewline), do not add a second one.
+            if (caret > 0 && text[caret - 1] == '\n')
+            {
+                return true;
+            }
+
             field.text = text.Insert(caret, "\n");
             field.caretPosition = caret + 1;
             field.stringPosition = caret + 1;

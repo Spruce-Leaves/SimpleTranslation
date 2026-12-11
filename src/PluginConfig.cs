@@ -153,9 +153,11 @@ namespace SimpleTranslation
                     new AcceptableValueList<string>("manual", "auto")));
 
             NewLineCombo = config.Bind("Translation", "NewLineCombo", "Ctrl+Enter",
-                Label("聊天输入框的换行组合键（插件自己检测，不走原版按键绑定；支持 Ctrl/Shift/Alt 组合，"
-                    + "例如 Ctrl+Enter、Shift+Enter、Alt+Enter、KeypadEnter）。",
-                    "翻译接口", "换行组合键"));
+                WithOptions(
+                    "聊天输入框的换行键（插件直接检测，不走原版按键绑定；原版按键页不能绑定纯修饰键组合）。",
+                    "翻译接口", "换行键",
+                    new AcceptableValueList<string>(
+                        "Ctrl+Enter", "Shift+Enter", "Alt+Enter", "Ctrl+Shift+Enter", "KeypadEnter")));
 
             SwapNewLineAndSend = config.Bind("Translation", "SwapNewLineAndSend", false,
                 Label("交换换行键与发送键：开启后 Enter 在输入框插入换行，换行键改为发送。",

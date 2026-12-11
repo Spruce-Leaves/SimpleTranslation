@@ -1,6 +1,7 @@
 ﻿using System;
 using Assets.Scripts.Flight.UI;
 using HarmonyLib;
+using TMPro;
 using Jundroo.Juicy.Widgets;
 using UnityEngine;
 
@@ -218,6 +219,40 @@ namespace SimpleTranslation
     /// ESC belongs to the plugin: swallow it so the game's side menu or chat
     /// close handler does not react to the same key press.
     /// </summary>
+    /// <summary>
+    /// TMP decides on Enter inside OnUpdateSelected using its lineType. The
+    /// game keeps the chat field on MultiLineNewline, where Enter inserts a
+    /// line break and never submits - that made the send guard (and auto mode)
+    /// unreachable and doubled our newline insertions. Force the submit line
+    /// type right before TMP processes the key.
+    /// </summary>
+    [HarmonyPatch(typeof(TMP_InputField), "OnUpdateSelected")]
+    internal static class PatchChatInputFieldUpdate
+    {
+        private static void Prefix(TMP_InputField __instance)
+        {
+            try
+            {
+                if (__instance == null ||
+                    __instance.lineType == TMP_InputField.LineType.MultiLineSubmit)
+                {
+                    return;
+                }
+
+                if (__instance.GetComponentInParent<MultiplayerChatScript>() == null)
+                {
+                    return;
+                }
+
+                __instance.lineType = TMP_InputField.LineType.MultiLineSubmit;
+            }
+            catch
+            {
+                // never break the game's input handling
+            }
+        }
+    }
+
     [HarmonyPatch(typeof(Input), "GetKeyDown", new[] { typeof(KeyCode) })]
     internal static class PatchInputEscape
     {

@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using Jundroo.Juicy;
 using Jundroo.Juicy.Widgets;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace SimpleTranslation
@@ -238,10 +239,10 @@ namespace SimpleTranslation
                 return;
             }
 
-            // The panel is laid out on its first frames; clicking a button
-            // before the rect is valid must not be treated as an outside click
-            // (that closed the menu before the mode button could react).
-            if (Time.unscaledTime - _openedAt < 0.25f)
+            // Give the panel a moment to lay out; the root rect is invalid on
+            // its first frames and used to make every click look like an
+            // outside click (the menu closed before any button could fire).
+            if (Time.unscaledTime - _openedAt < 0.15f)
             {
                 return;
             }
@@ -251,22 +252,33 @@ namespace SimpleTranslation
                 return;
             }
 
-            var rect = _panel.Rect;
-            var canvas = rect.GetComponentInParent<Canvas>();
-            var camera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
-                ? canvas.worldCamera
-                : null;
-
-            if (RectTransformUtility.RectangleContainsScreenPoint(
-                    rect, Input.mousePosition, camera))
+            // Decide by what the pointer actually hits, not by the panel's root
+            // rect: buttons and the background are the reliable hit targets.
+            var eventSystem = EventSystem.current;
+            if (eventSystem == null)
             {
                 return;
             }
 
+            var pointer = new PointerEventData(eventSystem) { position = Input.mousePosition };
+            var hits = new List<RaycastResult>();
+            eventSystem.RaycastAll(pointer, hits);
+
+            var rect = _panel.Rect;
+            for (var i = 0; i < hits.Count; i++)
+            {
+                var target = hits[i].gameObject;
+                if (target != null && target.transform.IsChildOf(rect))
+                {
+                    return;
+                }
+            }
+
+            // Clicking the EN button reopens the menu; do not close on it.
             var button = ChatUi.LangButtonRect;
             if (button != null &&
                 RectTransformUtility.RectangleContainsScreenPoint(
-                    button, Input.mousePosition, camera))
+                    button, Input.mousePosition, null))
             {
                 return;
             }
