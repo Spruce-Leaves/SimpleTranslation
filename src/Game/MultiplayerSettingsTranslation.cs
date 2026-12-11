@@ -630,9 +630,10 @@ namespace SimpleTranslation
             }
 
             var labelRect = _nameLabel.rectTransform;
+            // Nudged left 27 and down 2 from the label's right edge.
             var world = labelRect.TransformPoint(new Vector3(
-                labelRect.rect.xMax + 6f + ButtonSize * 0.5f,
-                labelRect.rect.center.y,
+                labelRect.rect.xMax + 6f + ButtonSize * 0.5f - 27f,
+                labelRect.rect.center.y - 2f,
                 0f));
             _buttonRoot.position = world;
             if (_buttonRoot.GetSiblingIndex() != _buttonRoot.parent.childCount - 1)

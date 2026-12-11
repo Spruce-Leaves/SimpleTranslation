@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.6.7**，构建 `cdc562bc`（257,024 字节）。
-> HANDOFF 最后修订：2026-12（0.6.7：删除 Plugin.Update 里重复的换行处理）。
+> 最新：版本 **0.6.8**，构建 `7ef45266`（256,512 字节）。
+> HANDOFF 最后修订：2026-12（0.6.8：设置页按钮位置微调；自动模式指示改为蓝字）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -134,7 +134,7 @@ SimpleTranslation/
   服务器 62px/10px、设置页 42px/6px、载具 50px/10px；图标 40/20/28，白纹理 + `Image.color`
   灰（不翻译 0.55）/白（翻译 1.0）/红（失败）；失败红环 + Canvas 根错误浮窗。
 - **服务器设置页（飞行中）**：`_serverNameTextWidget`/`_serverDescriptionWidget`，按钮在
-  `Server Name` label 右缘 +6；`UpdateFromSteamLobbyData` Postfix 恢复译文；
+  `Server Name` label 右缘 +6 - 27（左移 27）、下移 2；`UpdateFromSteamLobbyData` Postfix 恢复译文；
   `OnServerDescriptionChanged` Prefix 在显示译文时跳过保存（防把译文写成服务器简介）。
 - **载具说明**：`CraftInstructionsScript._instructionsText`；按钮在
   `show-on-startup-button` 左侧（35×35、图标 28、环 50/10）；说明被游戏重写时 `SyncText`
@@ -301,6 +301,8 @@ SimpleTranslation/
     `ChatUi.EnsurePlaceholderAlignment` 把占位文字设为 `TopLeft`（输入框向下长高时 Y 不动）。
     自动模式在 EN 标签第二个字母右上角画 7px 圆点（`ChatUi.EnsureAutoDot`，颜色取
     `_sendButtonImage.color`）。`NewLineCombo`/`SwapNewLineAndSend` 的 section 改为「按键」。
+    0.6.8：蓝点改为蓝字——`EnsureModeLabelColor` 在自动模式把 EN 文字染成
+    `_sendButtonImage.color`，手动模式恢复白色（`EnsureAutoDot`/`CreateAutoDot` 删除）。
     0.6.7 修正：0.6.5 加 `OnUpdateSelected` 拦截后，`Plugin.Update` 里的
     `HandleNewLineCombo()`（`IsPressed`）还在——同一次 Ctrl+Enter 被两处各插一次（2 次换行）。
     删除 `Plugin.Update` 的处理与 `ChatUi.HandleNewLineCombo`，换行/发送只保留
@@ -312,7 +314,7 @@ SimpleTranslation/
 
 ---
 
-## 6. 待实机验证（0.6.7，精简）
+## 6. 待实机验证（0.6.8，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -344,8 +346,9 @@ SimpleTranslation/
     当帧），不再改 `lineType`。
 12. 换行：`Ctrl+Enter` **只插一次**换行、不选中整行、焦点保持；空行（连续两个换行）也能再插；
     `SwapNewLineAndSend=true` 后 Enter 换行、`Ctrl+Enter` 发送；中文输入法候选词确认不受影响。
-13. 输入框占位文字「Chat/聊天」在 1→多行拖动时 Y 不变；自动模式 EN 按钮第二个字母右上角
-    出现与发送按钮同色的圆点，切回手动消失。
+13. 输入框占位文字「Chat/聊天」在 1→多行拖动时 Y 不变；自动模式 EN 文字变为发送按钮同色
+    （蓝色），切回手动恢复白色。
+13b. 飞行中服务器设置页的翻译按钮相对 `Server Name` 右缘：左移 27、下移 2。
 14. GravyMenu 的「按键」组里有「换行键」「交换换行/发送键」。
 13. ESC：自动翻译中按 ESC 只取消翻译，不打开/关闭游戏侧边菜单或聊天栏。
 15. 语言下拉框：点「自动/手动」能正常切换并关闭；点面板外关闭；背景与聊天框同款。
@@ -401,16 +404,17 @@ SimpleTranslation/
 | `0.6.4` / `c75e5f28` | 强制聊天 TMP `MultiLineSubmit`（Enter 真正提交/发送）；下拉用射线判点外；换行键改下拉 |
 | `0.6.5` / `d704f881` | 改为 `OnUpdateSelected` Prefix 拦截 Enter 并自行处理（不再改 lineType，避免全选） |
 | `0.6.6` / `5b316445` | 删除残留的 `EnsureLineType`（与 `ChatInputResize` 打架/全选）；空行可换行；占位文字 Y 固定；自动模式蓝点 |
-| `0.6.7` / `cdc562bc` | 删除 `Plugin.Update` 里与 `OnUpdateSelected` 重复的换行处理（Ctrl+Enter 双换行）（最新） |
+| `0.6.7` / `cdc562bc` | 删除 `Plugin.Update` 里与 `OnUpdateSelected` 重复的换行处理（Ctrl+Enter 双换行） |
+| `0.6.8` / `7ef45266` | 飞行中服务器设置页翻译按钮左移 27/下移 2；自动模式指示由蓝点改为 EN 蓝字（最新） |
 
-最新：`build/SimpleTranslation.dll`，260,608 字节，
-SHA256 `d258837859c95df766f623eaa07dc83655e385a14201e6a5b1cf27bae2bd80cb`。
+最新：`build/SimpleTranslation.dll`，256,512 字节，
+SHA256 `7ef45266140ba4e893993304b0ef96aec5a8859886b30b33f98a426d8b022e81`。
 
 ---
 
 ## 9. 下一步
 
-1. 按第 6 节实机验证 0.5.4（重点：语言排除即时生效；名称开关即时更新、载具说明译文↔原文）。
+1. 按第 6 节实机验证 0.6.8（重点：Enter/Ctrl+Enter 行为、自动模式蓝字、设置页按钮位置）。
 2. 若名称仍不更新：看新日志 `server description: repaint names scanned=N painted=M`
    （N=0 表示 `ListControl.Rect` 下没扫到行）与 `craft instructions: close button lookup failed`；
    `RepaintRowNames` 依赖 `hooked ListControl.CreateListItem`，没装上则只剩 `RepaintNames`。

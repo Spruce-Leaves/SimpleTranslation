@@ -254,7 +254,7 @@ Endpoint = "https://api.mymemory.translated.net/get"
 - 翻译失败（红圈）时**不发送、不清空**输入，方便修改后重发；
 - 自动模式下反向翻译的绑定键（`F7` / 自定义键）不生效，避免手动重复翻译；
 - 模式按钮与手动模式互斥，切换后 `●` 标记跟随；面板顶端位置不变，下方语言列表向下让位；
-- 自动模式时 EN 按钮第二个字母（`N`）的右上角有一个与发送按钮同色的圆点，切回手动消失。
+- 自动模式时 EN 按钮的文字变为与发送按钮同色（蓝色），切回手动恢复白色。
 - **回车发送也生效**：按钮和 `Enter` 都走同一个发送守卫，自动模式下两者都会先翻译；
 - **换行键**：GravyMenu「按键」组的「换行键」（下拉 `Ctrl+Enter` / `Shift+Enter` /
   `Alt+Enter` / `Ctrl+Shift+Enter` / `KeypadEnter`）由插件直接检测（原版按键页不能绑定纯修饰键
@@ -413,7 +413,7 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.6.7 loaded.
+   SimpleTranslation 0.6.8 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
@@ -450,7 +450,7 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
     `lineType`，不会全选。
 16. 换行：`Ctrl+Enter` 只插一次换行、不选中整行、焦点保持、空行也能插；中文输入法候选词
     确认不受影响；`SwapNewLineAndSend=true` 后 Enter 换行。GravyMenu 的「按键」组里有换行键/
-    交换两项。输入框占位文字在 1→多行拖动时 Y 不变；自动模式 EN 按钮第二个字母右上角有同色圆点。
+    交换两项。输入框占位文字在 1→多行拖动时 Y 不变；自动模式 EN 文字变蓝。
 17. ESC：自动翻译中按 ESC 只取消翻译，不打开/关闭游戏侧边菜单。
 18. 语言下拉：点「自动/手动」能切换并关闭；点面板外关闭（射线命中判断，点面板内任何按钮
     都不会被误关）；按键页只剩 `Translate Chat Input`。

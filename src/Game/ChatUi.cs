@@ -20,7 +20,6 @@ namespace SimpleTranslation
         private static MultiplayerChatScript _script;
         private static InputWidget _lastChatInput;
         private static TextMeshProUGUI _label;
-        private static Image _autoDot;
         private static Scrollbar _inputScrollbar;
         private static RectTransform _langButtonRect;
         private static RectTransform _sendButtonRect;
@@ -158,7 +157,7 @@ namespace SimpleTranslation
             }
 
             EnsurePlaceholderAlignment();
-            EnsureAutoDot();
+            EnsureModeLabelColor();
         }
 
         /// <summary>
@@ -188,77 +187,29 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// In auto mode a small dot is drawn at the top-right of the second
-        /// letter of the EN label, in the send button's background colour.
+        /// Blue label text indicates auto reverse-translation mode (the old
+        /// indicator was a dot at the second letter).
         /// </summary>
-        private static void EnsureAutoDot()
+        private static void EnsureModeLabelColor()
         {
             if (_label == null || _label.gameObject == null)
             {
                 return;
             }
 
-            if (_autoDot == null || _autoDot.gameObject == null ||
-                _autoDot.rectTransform.parent != _label.rectTransform)
+            var color = Color.white;
+            if (AutoSend.IsAuto)
             {
-                CreateAutoDot();
+                color = _sendButtonImage != null
+                    ? _sendButtonImage.color
+                    : new Color(0.35f, 0.75f, 1f, 1f);
+                color.a = 1f;
             }
 
-            if (_autoDot == null)
+            if (_label.color != color)
             {
-                return;
+                _label.color = color;
             }
-
-            var show = AutoSend.IsAuto;
-            if (_autoDot.gameObject.activeSelf != show)
-            {
-                _autoDot.gameObject.SetActive(show);
-            }
-
-            if (!show)
-            {
-                return;
-            }
-
-            var color = _sendButtonImage != null
-                ? _sendButtonImage.color
-                : new Color(0.35f, 0.75f, 1f, 1f);
-            color.a = 1f;
-            if (_autoDot.color != color)
-            {
-                _autoDot.color = color;
-            }
-
-            _label.ForceMeshUpdate();
-            var info = _label.textInfo;
-            if (info != null && info.characterCount > 0)
-            {
-                var index = info.characterCount > 1 ? 1 : info.characterCount - 1;
-                var ch = info.characterInfo[index];
-                _autoDot.rectTransform.localPosition =
-                    new Vector3(ch.topRight.x + 1f, ch.topRight.y + 1f, 0f);
-            }
-        }
-
-        private static void CreateAutoDot()
-        {
-            if (_autoDot != null && _autoDot.gameObject != null)
-            {
-                UnityEngine.Object.Destroy(_autoDot.gameObject);
-            }
-
-            var go = new GameObject("AutoDot");
-            var rect = go.AddComponent<RectTransform>();
-            rect.SetParent(_label.rectTransform, false);
-            rect.anchorMin = new Vector2(0.5f, 0.5f);
-            rect.anchorMax = new Vector2(0.5f, 0.5f);
-            rect.pivot = new Vector2(0.5f, 0.5f);
-            rect.sizeDelta = new Vector2(7f, 7f);
-
-            var image = go.AddComponent<Image>();
-            image.sprite = CircleSprite;
-            image.raycastTarget = false;
-            _autoDot = image;
         }
 
         /// <summary>
