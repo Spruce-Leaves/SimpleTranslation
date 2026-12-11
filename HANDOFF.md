@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.6.8**，构建 `7ef45266`（256,512 字节）。
-> HANDOFF 最后修订：2026-12（0.6.8：设置页按钮位置微调；自动模式指示改为蓝字）。
+> 最新：版本 **0.6.9**，构建 `008709b0`（256,512 字节）。
+> HANDOFF 最后修订：2026-12（0.6.9：自动模式指示改为蓝色描边）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -303,6 +303,9 @@ SimpleTranslation/
     `_sendButtonImage.color`）。`NewLineCombo`/`SwapNewLineAndSend` 的 section 改为「按键」。
     0.6.8：蓝点改为蓝字——`EnsureModeLabelColor` 在自动模式把 EN 文字染成
     `_sendButtonImage.color`，手动模式恢复白色（`EnsureAutoDot`/`CreateAutoDot` 删除）。
+    0.6.9：改为**蓝色描边**——`EnsureModeLabelOutline` 设 `_label.outlineColor =
+    _sendButtonImage.color`、`outlineWidth=0.2`，文字保持白色；只在模式变化时应用（改
+    outline 会重建 TMP 材质）。
     0.6.7 修正：0.6.5 加 `OnUpdateSelected` 拦截后，`Plugin.Update` 里的
     `HandleNewLineCombo()`（`IsPressed`）还在——同一次 Ctrl+Enter 被两处各插一次（2 次换行）。
     删除 `Plugin.Update` 的处理与 `ChatUi.HandleNewLineCombo`，换行/发送只保留
@@ -314,7 +317,7 @@ SimpleTranslation/
 
 ---
 
-## 6. 待实机验证（0.6.8，精简）
+## 6. 待实机验证（0.6.9，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -346,8 +349,8 @@ SimpleTranslation/
     当帧），不再改 `lineType`。
 12. 换行：`Ctrl+Enter` **只插一次**换行、不选中整行、焦点保持；空行（连续两个换行）也能再插；
     `SwapNewLineAndSend=true` 后 Enter 换行、`Ctrl+Enter` 发送；中文输入法候选词确认不受影响。
-13. 输入框占位文字「Chat/聊天」在 1→多行拖动时 Y 不变；自动模式 EN 文字变为发送按钮同色
-    （蓝色），切回手动恢复白色。
+13. 输入框占位文字「Chat/聊天」在 1→多行拖动时 Y 不变；自动模式 EN 文字带蓝色描边
+    （文字本身白色），切回手动描边消失。
 13b. 飞行中服务器设置页的翻译按钮相对 `Server Name` 右缘：左移 27、下移 2。
 14. GravyMenu 的「按键」组里有「换行键」「交换换行/发送键」。
 13. ESC：自动翻译中按 ESC 只取消翻译，不打开/关闭游戏侧边菜单或聊天栏。
@@ -405,10 +408,11 @@ SimpleTranslation/
 | `0.6.5` / `d704f881` | 改为 `OnUpdateSelected` Prefix 拦截 Enter 并自行处理（不再改 lineType，避免全选） |
 | `0.6.6` / `5b316445` | 删除残留的 `EnsureLineType`（与 `ChatInputResize` 打架/全选）；空行可换行；占位文字 Y 固定；自动模式蓝点 |
 | `0.6.7` / `cdc562bc` | 删除 `Plugin.Update` 里与 `OnUpdateSelected` 重复的换行处理（Ctrl+Enter 双换行） |
-| `0.6.8` / `7ef45266` | 飞行中服务器设置页翻译按钮左移 27/下移 2；自动模式指示由蓝点改为 EN 蓝字（最新） |
+| `0.6.8` / `7ef45266` | 飞行中服务器设置页翻译按钮左移 27/下移 2；自动模式指示由蓝点改为 EN 蓝字 |
+| `0.6.9` / `008709b0` | 自动模式指示改为 EN 文字蓝色描边（文字保持白色）（最新） |
 
 最新：`build/SimpleTranslation.dll`，256,512 字节，
-SHA256 `7ef45266140ba4e893993304b0ef96aec5a8859886b30b33f98a426d8b022e81`。
+SHA256 `008709b01e4846e2c3b28549497276cce9580ba0b8d4955d8ac7df9d5aa98dab`。
 
 ---
 

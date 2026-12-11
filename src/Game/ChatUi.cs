@@ -20,6 +20,8 @@ namespace SimpleTranslation
         private static MultiplayerChatScript _script;
         private static InputWidget _lastChatInput;
         private static TextMeshProUGUI _label;
+        private static bool _labelModeKnown;
+        private static bool _labelModeAuto;
         private static Scrollbar _inputScrollbar;
         private static RectTransform _langButtonRect;
         private static RectTransform _sendButtonRect;
@@ -157,7 +159,7 @@ namespace SimpleTranslation
             }
 
             EnsurePlaceholderAlignment();
-            EnsureModeLabelColor();
+            EnsureModeLabelOutline();
         }
 
         /// <summary>
@@ -187,29 +189,39 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Blue label text indicates auto reverse-translation mode (the old
-        /// indicator was a dot at the second letter).
+        /// A blue outline marks auto reverse-translation mode; the label text
+        /// itself stays white. Applied only when the mode changes because
+        /// touching the outline rebuilds the TMP material.
         /// </summary>
-        private static void EnsureModeLabelColor()
+        private static void EnsureModeLabelOutline()
         {
             if (_label == null || _label.gameObject == null)
             {
                 return;
             }
 
-            var color = Color.white;
-            if (AutoSend.IsAuto)
+            var auto = AutoSend.IsAuto;
+            if (_labelModeKnown && _labelModeAuto == auto)
             {
-                color = _sendButtonImage != null
-                    ? _sendButtonImage.color
-                    : new Color(0.35f, 0.75f, 1f, 1f);
-                color.a = 1f;
+                return;
             }
 
-            if (_label.color != color)
+            _labelModeKnown = true;
+            _labelModeAuto = auto;
+            _label.color = Color.white;
+
+            if (!auto)
             {
-                _label.color = color;
+                _label.outlineWidth = 0f;
+                return;
             }
+
+            var color = _sendButtonImage != null
+                ? _sendButtonImage.color
+                : new Color(0.35f, 0.75f, 1f, 1f);
+            color.a = 1f;
+            _label.outlineColor = color;
+            _label.outlineWidth = 0.2f;
         }
 
         /// <summary>
@@ -1018,6 +1030,7 @@ namespace SimpleTranslation
 
             _label = label;
             _label.text = ShortLanguage();
+            _labelModeKnown = false;
 
             var button = existing.GetComponent<Button>();
             if (button != null)
@@ -1048,6 +1061,7 @@ namespace SimpleTranslation
             label.color = Color.white;
             label.raycastTarget = false;
             label.text = ShortLanguage();
+            _labelModeKnown = false;
             return label;
         }
 
