@@ -21,9 +21,8 @@ SimplePlanes 2 聊天栏实时翻译插件（BepInEx 5 / Harmony）。
 反向翻译时 EN 语言按钮上会出现一个透明度从 100% 渐隐到 10% 的蓝色圆环，失败变成一圈
 红环，再按一次翻译键即可重试。
 
-模式可以在设置窗口里切换，也可以直接改 config 后重载。设置窗口的热键已接入游戏原版按键：
-**设置 → 按键 → Other → `SimpleTranslation: Open/Close Settings`**（默认 `F8`，不会和原版
-隐藏 UI 的 `F9` 冲突），玩家可以在那里改成键盘键。
+反向翻译键走游戏原版按键绑定：**设置 → 按键 → Other → `SimpleTranslation: Translate
+Chat Input`**（默认 `F7`）。0.6.2 起没有物理兜底键，按键页里改的键就是唯一生效的键。
 
 装好 **GravyMenu** 后，`GravyMenu` 面板里会多出一个 **「简单翻译」** 页，所有设置项
 （含中文显示名和中文分组）都可以在游戏内直接改；改动 1.5 秒后自动写回
@@ -43,8 +42,8 @@ SimplePlanes 2 聊天栏实时翻译插件（BepInEx 5 / Harmony）。
 
 3. **完全退出游戏**后再覆盖 DLL。BepInEx 会递归加载 `plugins` 下的 DLL，
    请确认没有在别的子目录里留下旧的 `SimpleTranslation*.dll`。
-4. 启动游戏，进入有聊天栏的场景，按默认热键 `F8`（或 设置 → 按键 → Other 里
-   `SimpleTranslation: Open/Close Settings` 绑定的键）打开设置。
+4. 启动游戏，进入有聊天栏的场景，打开 GravyMenu 的 **「简单翻译」** 页设置，或直接编辑
+   `BepInEx/config/com.sp2.simpletranslation.cfg`。
 
 也可以用 PowerShell 直接复制（路径按实际 Steam 库调整）：
 
@@ -81,11 +80,10 @@ Copy-Item .\build\SimpleTranslation.dll `
 | `Translation/TimeoutSeconds` | `12` | 单次请求超时 |
 | `Translation/MaxRetries` | `2` | 失败重试次数 |
 | `Translation/CacheSize` | `1000` | 原文→译文的 LRU 缓存条数 |
-| `UI/Hotkey` | `F8` | 设置窗口的**兜底**物理键（Unity `KeyCode` 名称） |
 | `Translation/ReverseTargetLanguage` | `en-US` | 反向翻译目标语言（输入框按 `F7`/自定义键） |
 | `Translation/ReverseMode` | `manual` | 反向翻译模式：`manual`=按键/按钮翻译输入框；`auto`=发送时先翻译再发出 |
-| `Translation/NewLineHotkey` | `KeypadEnter` | 聊天输入框换行键的物理兜底（原版动作 `SimpleTranslation_NewLine` 优先） |
-| `Translation/SwapNewLineAndSend` | `false` | 交换换行/发送：开启后 `Enter` 换行、换行键发送 |
+| `Translation/NewLineCombo` | `Ctrl+Enter` | 聊天输入框换行组合键（插件直接检测，不走原版绑定；支持 Ctrl/Shift/Alt） |
+| `Translation/SwapNewLineAndSend` | `false` | 交换换行/发送：开启后 `Enter` 换行、换行组合键发送 |
 | `Translation/Provider` | `openai` | 翻译后端；国内网络建议 `indextranslate`/`baidu`/`tencent`/`mymemory` 或 OpenAI 兼容（DeepSeek） |
 
 > **语言排除**：把不想翻译的语言代码填进 `General/ExcludedLanguages`（逗号分隔，
@@ -98,7 +96,7 @@ Copy-Item .\build\SimpleTranslation.dll `
 > **选择翻译后端**：GravyMenu 的「翻译接口 → 翻译后端」是一行可点击的文本（显示当前后端），
 > 点击后在下方展开八种后端的列表（当前项高亮、不透明黑底、无标题）；顺序是
 > Google → IndexTranslate → MyMemory（三个免密钥免登录）→ DeepL → 百度 → 腾讯 →
-> OpenAI → 自定义。F8 回退窗口里是同一组按钮。按钮/行文字用 `Google`、`IndexTranslate`、
+> OpenAI → 自定义。按钮/行文字用 `Google`、`IndexTranslate`、
 > `MyMemory`、`DeepL` 这类大小写混合的名字。改完立即生效，不需要重启。
 >
 > **Google 端点提示**：`translate.googleapis.com` 在中国大陆通常不可达，日志里会表现为
@@ -184,7 +182,7 @@ UserAgent = "Index-Translate-Client/1.0"
 - 插件会带官方客户端 UA `Index-Translate-Client/1.0`（服务在 WAF 后面），并在请求里关闭
   思考（`enable_thinking=false`）；目标语言用中文名写进中文指令。
 - 配置组 `[IndexTranslate]` 在 GravyMenu 里排在 MyMemory 下面；`Endpoint`/`Model`/
-  `UserAgent` 都可改（F8 窗口同一组）。
+  `UserAgent` 都可改。
 - 免费接口有社区共享的限流，高峰期可能超时或返回非 JSON；失败会显示为聊天行里的
   `× IndexTranslate …`，可左键重试或换后端。
 
@@ -257,9 +255,9 @@ Endpoint = "https://api.mymemory.translated.net/get"
 - 自动模式下反向翻译的绑定键（`F7` / 自定义键）不生效，避免手动重复翻译；
 - 模式按钮与手动模式互斥，切换后 `●` 标记跟随；面板顶端位置不变，下方语言列表向下让位。
 - **回车发送也生效**：按钮和 `Enter` 都走同一个发送守卫，自动模式下两者都会先翻译；
-- **换行键**：`SimpleTranslation_NewLine`（默认小键盘回车，可在 设置→按键→Other 改键；
-  `Translation/NewLineHotkey` 是物理兜底）在聊天框聚焦时插入换行并保持焦点；
-  `Translation/SwapNewLineAndSend = true` 后 `Enter` 换行、换行键发送；
+- **换行键**：`Translation/NewLineCombo`（默认 `Ctrl+Enter`）由插件直接检测（原版按键页
+  不能绑定纯修饰键组合），聊天框聚焦时插入换行并保持焦点；`Translation/SwapNewLineAndSend
+  = true` 后 `Enter` 换行、组合键发送；
 - 语言下拉框背景与聊天框同款（半透明深色 + 20 单位圆角），不再是直角黑框。
 
 ### 3.10 自定义 HTTP 接口
@@ -309,8 +307,8 @@ ResponsePath = "data.translations.0.text"
 | `OtherTranslation/ServerDescription` | `true` | 服务器浏览器的简介/名称翻译按钮 |
 | `OtherTranslation/MultiplayerSettings` | `true` | 飞行中「服务器设置」页的名称/简介翻译按钮 |
 
-反向翻译相关：若游戏内按键动作在加入服务器后失效，`Translation/ReverseHotkey`
-（默认 `F7`）是物理兜底键；在 设置→按键→Other 里改过绑定，就把这里改成同一个键。
+反向翻译相关：按键动作在 设置→按键→Other 的 `SimpleTranslation: Translate Chat Input`；
+0.6.2 起没有物理兜底键。
 
 ### 3.12 载具说明翻译
 
@@ -413,7 +411,7 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
 1. 完全退出游戏，安装 DLL，启动后 `BepInEx/LogOutput.log` 出现：
 
    ```text
-   SimpleTranslation 0.6.1 loaded.
+   SimpleTranslation 0.6.2 loaded.
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::FormatMessageRichText
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::CreateMessageWidget
    SimpleTranslation: patched Assets.Scripts.Flight.UI.MultiplayerChatScript::OnChatMessageReceived
@@ -421,7 +419,7 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
    ```
    （其余 patch 行省略。）
 
-2. 进入多人飞行/设计师，按默认 `F8` 打开设置，填入 API Key 并保存。
+2. 打开 GravyMenu 的「简单翻译」页，填入 API Key 并保存（没有 F8 设置窗口了）。
 3. 打开 设置 → 按键 → Other，确认有 `SimpleTranslation: Open/Close Settings` 条目，
    并能改成其他键盘键；改键后新键立即生效。
 4. 打开 GravyMenu 面板，确认多出 **「简单翻译」** 页，且设置项显示中文名和中文分组。
@@ -445,8 +443,9 @@ FragmentBlacklist = "@[A-Za-z0-9_]+;https?://[^\\s]+;www\\.[^\\s]+"
 14. 反向自动模式：语言菜单顶部「反向翻译模式」+「自动/手动」，`●` 互斥切换；自动模式下
     点发送/按 Enter 都先转蓝圈、译文到达后自动发出并清空；翻译中 ESC 取消（输入保留）；
     失败红圈时不发送不清空；自动模式 F7 无反应，切回手动恢复。
-15. 换行：按键页有 `SimpleTranslation: Insert New Line`；聊天框聚焦按它插入换行、焦点保持；
-    `SwapNewLineAndSend=true` 后 Enter 换行、换行键发送。语言下拉背景为圆角半透明深色。
+15. 换行：聊天框聚焦按 `Ctrl+Enter` 只插入一次换行、焦点保持；`SwapNewLineAndSend=true`
+    后 Enter 换行、`Ctrl+Enter` 发送。语言下拉背景为圆角半透明深色。
+16. 语言下拉：选「自动/手动」后立即关闭；点面板外关闭；按键页只剩 `Translate Chat Input`。
 13. 打开服务器浏览器并选中一个带简介的服务器：标题 `Server Description` 右侧应出现亮灰色
     方形翻译按钮；点一下简介变成译文，再点一下还原原文；切换服务器时按钮跟随标题且不遮挡
     其它控件；`OtherTranslation/ServerDescription=false` 时不显示按钮。

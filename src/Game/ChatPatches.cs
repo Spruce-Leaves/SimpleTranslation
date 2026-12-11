@@ -160,10 +160,12 @@ namespace SimpleTranslation
                     return true;
                 }
 
-                if (NativeInputActions.NewLinePressed())
+                var settings = SimpleTranslationPlugin.Settings;
+                var combo = settings != null ? settings.ResolveNewLineCombo() : null;
+                if (combo != null && combo.IsHeld())
                 {
-                    // The dedicated newline key also reaches TMP_InputField's
-                    // onSubmit. Its handler already inserted the line break (or
+                    // The newline combo also reaches TMP_InputField's onSubmit.
+                    // ChatUi.HandleNewLineCombo already inserted the break (or
                     // sent, when the keys are swapped), so swallow this submit.
                     return false;
                 }
@@ -174,7 +176,6 @@ namespace SimpleTranslation
                     return true;
                 }
 
-                var settings = SimpleTranslationPlugin.Settings;
                 if (settings == null || string.IsNullOrWhiteSpace(message))
                 {
                     return true;

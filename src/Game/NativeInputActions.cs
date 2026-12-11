@@ -27,27 +27,23 @@ namespace SimpleTranslation
     /// </summary>
     internal static class NativeInputActions
     {
-        internal const string ToggleSettings = "SimpleTranslation_ToggleSettings";
         internal const string TranslateInput = "SimpleTranslation_TranslateInput";
-        internal const string NewLine = "SimpleTranslation_NewLine";
         internal const string MapCategoryName = "Other";
 
         private const int FirstActionId = 92001;
 
         private static readonly string[] ActionNames =
         {
-            ToggleSettings, TranslateInput, NewLine,
+            TranslateInput,
         };
 
         private static readonly string[] Descriptions =
         {
-            "SimpleTranslation: Open/Close Settings",
             "SimpleTranslation: Translate Chat Input",
-            "SimpleTranslation: Insert New Line",
         };
 
         // KeyCode names (Rewired.KeyboardKeyCode is parsed by name at runtime).
-        private static readonly string[] DefaultKeyNames = { "F8", "F7", "KeypadEnter" };
+        private static readonly string[] DefaultKeyNames = { "F7" };
 
         private static bool _installed;
         private static bool _injected;
@@ -129,83 +125,31 @@ namespace SimpleTranslation
             }
         }
 
-        internal static bool ToggleSettingsPressed(KeyCode fallback)
-        {
-            return WasPressed(ToggleSettings, fallback);
-        }
-
         internal static bool TranslateInputPressed()
         {
-            if (WasPressed(TranslateInput, KeyCode.F7))
-            {
-                return true;
-            }
-
-            // The Rewired action can disappear when the game reloads its
-            // input data (e.g. after joining a server), so also accept the
-            // configured physical fallback key.
-            var key = ParseKeyCode(
-                SimpleTranslationPlugin.Settings != null
-                    ? SimpleTranslationPlugin.Settings.ReverseHotkey.Value
-                    : null);
-            return key != KeyCode.None && key != KeyCode.F7 && Input.GetKeyDown(key);
+            return WasPressed(TranslateInput);
         }
 
-        internal static bool NewLinePressed()
+        /// <summary>
+        /// True when the bound Rewired action fired this frame. There is no
+        /// physical-key fallback: the action is the only binding, so the
+        /// key shown in the game's controls page is the only key that works.
+        /// </summary>
+        internal static bool WasPressed(string actionName)
         {
-            if (WasPressed(NewLine, KeyCode.KeypadEnter))
+            if (!_injected)
             {
-                return true;
-            }
-
-            // Physical fallback for when Rewired's action vanished (same
-            // pattern as the reverse-translate hotkey).
-            var key = ParseKeyCode(
-                SimpleTranslationPlugin.Settings != null
-                    ? SimpleTranslationPlugin.Settings.NewLineHotkey.Value
-                    : null);
-            return key != KeyCode.None && key != KeyCode.KeypadEnter && Input.GetKeyDown(key);
-        }
-
-        private static KeyCode ParseKeyCode(string name)
-        {
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                return KeyCode.None;
+                return false;
             }
 
             try
             {
-                return (KeyCode)Enum.Parse(typeof(KeyCode), name.Trim(), true);
+                return ReInputButtonDown(actionName);
             }
             catch
             {
-                return KeyCode.None;
+                return false;
             }
-        }
-
-        /// <summary>
-        /// True when the bound Rewired action fired this frame. Falls back to
-        /// the physical key if injection failed or Rewired is not ready yet.
-        /// </summary>
-        internal static bool WasPressed(string actionName, KeyCode fallback)
-        {
-            if (_injected)
-            {
-                try
-                {
-                    if (ReInputButtonDown(actionName))
-                    {
-                        return true;
-                    }
-                }
-                catch
-                {
-                    // fall through to the physical key
-                }
-            }
-
-            return Input.GetKeyDown(fallback);
         }
 
         internal static void Tick()

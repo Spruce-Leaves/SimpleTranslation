@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.6.1";
+        public const string PluginVersion = "0.6.2";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -22,7 +22,6 @@ namespace SimpleTranslation
         internal static ManualLogSource Log { get; private set; }
         internal static PluginConfig Settings { get; private set; }
         internal static TranslationService Translations { get; private set; }
-        internal static SettingsWindow Window { get; private set; }
         internal static Canvas ChatCanvas { get; set; }
 
         internal static void DebugLog(string message)
@@ -53,13 +52,11 @@ namespace SimpleTranslation
             Log = Logger;
             Settings = new PluginConfig(Config);
             Translations = new TranslationService(Settings, Log);
-            Window = new SettingsWindow(Settings, Translations);
 
             Log.LogInfo(PluginName + " " + PluginVersion + " loaded.");
             Log.LogInfo("SimpleTranslation: provider=" + Settings.ResolveProviderId()
                 + " mode=" + Settings.ResolveMode()
-                + " target=" + TargetLanguage.Resolve(Settings)
-                + " hotkey=" + Settings.Hotkey.Value);
+                + " target=" + TargetLanguage.Resolve(Settings));
 
             if (Settings.ResolveProviderId() == "openai" &&
                 string.IsNullOrWhiteSpace(Settings.OpenAiApiKey.Value))
@@ -129,10 +126,12 @@ namespace SimpleTranslation
                 ChatUi.Tick();
                 AutoSend.Tick();
                 NativeInputActions.Tick();
+                LanguageMenu.Tick();
 
-                if (ChatUi.IsInputFocused() && NativeInputActions.NewLinePressed())
+                var newLineCombo = Settings != null ? Settings.ResolveNewLineCombo() : null;
+                if (ChatUi.IsInputFocused() && newLineCombo != null && newLineCombo.IsPressed())
                 {
-                    ChatUi.HandleNewLineKey();
+                    ChatUi.HandleNewLineCombo();
                 }
                 ServerDescriptionTranslation.Tick();
                 MultiplayerSettingsTranslation.Tick();
@@ -152,7 +151,6 @@ namespace SimpleTranslation
                     ChatUi.TranslateInput();
                 }
 
-                Window?.Tick();
                 GravyBackendPatch.Tick();
                 ChatStatusOverlay.Tick();
 
@@ -251,7 +249,6 @@ namespace SimpleTranslation
         {
             try
             {
-                Window.Draw();
                 LanguageMenu.Draw();
                 BackendMenu.Draw();
             }

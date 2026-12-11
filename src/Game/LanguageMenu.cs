@@ -225,6 +225,45 @@ namespace SimpleTranslation
             return widget != null ? widget.GetComponent<Image>() : null;
         }
 
+        /// <summary>
+        /// Closes the native dropdown when the player clicks outside it. The
+        /// click on the EN button itself is ignored (it reopens the menu).
+        /// </summary>
+        public static void Tick()
+        {
+            if (_openImGui || _panel == null || _panel.Rect == null)
+            {
+                return;
+            }
+
+            if (!Input.GetMouseButtonDown(0))
+            {
+                return;
+            }
+
+            var rect = _panel.Rect;
+            var canvas = rect.GetComponentInParent<Canvas>();
+            var camera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+                ? canvas.worldCamera
+                : null;
+
+            if (RectTransformUtility.RectangleContainsScreenPoint(
+                    rect, Input.mousePosition, camera))
+            {
+                return;
+            }
+
+            var button = ChatUi.LangButtonRect;
+            if (button != null &&
+                RectTransformUtility.RectangleContainsScreenPoint(
+                    button, Input.mousePosition, camera))
+            {
+                return;
+            }
+
+            CloseNative();
+        }
+
         public static void Draw()
         {
             if (!_openImGui)
@@ -288,6 +327,13 @@ namespace SimpleTranslation
             RefreshModeLabels();
             SimpleTranslationPlugin.DebugLog(
                 "language menu: reverse mode = " + (auto ? "auto" : "manual"));
+
+            // Picking a mode closes the dropdown (the IMGUI fallback is a
+            // normal window and stays open).
+            if (!_openImGui)
+            {
+                CloseNative();
+            }
         }
 
         private static void RefreshModeLabels()

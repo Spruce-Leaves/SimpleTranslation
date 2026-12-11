@@ -15,7 +15,6 @@ namespace SimpleTranslation
         public ConfigEntry<string> ExcludedLanguages { get; }
         public ConfigEntry<string> BilingualSeparator { get; }
         public ConfigEntry<bool> FontFallback { get; }
-        public ConfigEntry<string> Hotkey { get; }
 
         public ConfigEntry<string> Provider { get; }
         public ConfigEntry<bool> BackendPicker { get; }
@@ -27,8 +26,7 @@ namespace SimpleTranslation
         public ConfigEntry<string> Proxy { get; }
         public ConfigEntry<string> ReverseTargetLanguage { get; }
         public ConfigEntry<string> ReverseMode { get; }
-        public ConfigEntry<string> ReverseHotkey { get; }
-        public ConfigEntry<string> NewLineHotkey { get; }
+        public ConfigEntry<string> NewLineCombo { get; }
         public ConfigEntry<bool> SwapNewLineAndSend { get; }
 
         public ConfigEntry<string> OpenAiBaseUrl { get; }
@@ -116,11 +114,6 @@ namespace SimpleTranslation
             FontFallback = config.Bind("General", "FontFallback", true,
                 Label("当游戏字体不含中文时，自动用系统中文字体创建 TMP fallback。若已安装 SP2Chinese 等中文字体插件可保持开启（会自动跳过）。", "常规", "自动中文字体"));
 
-            Hotkey = config.Bind("UI", "Hotkey", "F8",
-                Label("回退物理键（Unity KeyCode 名称）。设置窗口热键已注册成原版按键动作 "
-                    + "SimpleTranslation_ToggleSettings，在 设置 → 按键 → Other 里改键即可；"
-                    + "这项只在原版按键注入失败时作为兜底。", "界面", "兜底热键"));
-
             BackendPicker = config.Bind("Translation", "BackendPicker", true,
                 Label("GravyMenu 里的翻译后端改为点击展开的列表；关闭后回到原版 Spinner 循环切换。",
                     "翻译接口", "后端下拉框"));
@@ -159,16 +152,10 @@ namespace SimpleTranslation
                     "翻译接口", "反向翻译模式",
                     new AcceptableValueList<string>("manual", "auto")));
 
-            ReverseHotkey = config.Bind("Translation", "ReverseHotkey", "F7",
-                Label("反向翻译的物理兜底键（Unity KeyCode 名称，如 F7、F6、F8）。"
-                    + "游戏内按键动作失效时用它；如果在 设置→按键→Other 里改过绑定，把这里改成同一个键。",
-                    "翻译接口", "反向翻译兜底键"));
-
-            NewLineHotkey = config.Bind("Translation", "NewLineHotkey", "KeypadEnter",
-                Label("聊天输入框的换行物理兜底键（Unity KeyCode 名称，默认小键盘回车）。"
-                    + "已注册成原版按键动作 SimpleTranslation_NewLine，可在 设置→按键→Other 改键；"
-                    + "仅在注入失败时用这里的兜底键。",
-                    "翻译接口", "换行兜底键"));
+            NewLineCombo = config.Bind("Translation", "NewLineCombo", "Ctrl+Enter",
+                Label("聊天输入框的换行组合键（插件自己检测，不走原版按键绑定；支持 Ctrl/Shift/Alt 组合，"
+                    + "例如 Ctrl+Enter、Shift+Enter、Alt+Enter、KeypadEnter）。",
+                    "翻译接口", "换行组合键"));
 
             SwapNewLineAndSend = config.Bind("Translation", "SwapNewLineAndSend", false,
                 Label("交换换行键与发送键：开启后 Enter 在输入框插入换行，换行键改为发送。",
@@ -342,6 +329,24 @@ namespace SimpleTranslation
         }
 
         /// <summary>True when auto mode sends the translated draft automatically.</summary>
+        private HotkeyCombo _newLineCombo;
+        private string _newLineComboSource;
+
+        /// <summary>Parsed NewLineCombo; rebuilt only when the setting text changes.</summary>
+        public HotkeyCombo ResolveNewLineCombo()
+        {
+            var source = NewLineCombo.Value ?? string.Empty;
+            if (_newLineCombo != null &&
+                string.Equals(source, _newLineComboSource, StringComparison.Ordinal))
+            {
+                return _newLineCombo;
+            }
+
+            _newLineCombo = HotkeyCombo.Parse(source);
+            _newLineComboSource = source;
+            return _newLineCombo;
+        }
+
         public bool ResolveReverseAuto()
         {
             return string.Equals(

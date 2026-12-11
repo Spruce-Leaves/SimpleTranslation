@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.6.1**，构建 `d2588378`（260,608 字节）。
-> HANDOFF 最后修订：2026-12（0.6.1：回车发送拦截/换行键/面板背景）。
+> 最新：版本 **0.6.2**，构建 `0a355e68`（253,952 字节）。
+> HANDOFF 最后修订：2026-12（0.6.2：去物理兜底/IMGUI 设置窗；换行改组合键；菜单点外关闭）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -43,9 +43,9 @@ SimpleTranslation/
    │        ChatPanelResize, ChatInputResize, ChatUi, ChatStatusOverlay, LanguageMenu,
    │        BackendMenu, GravyBackendPatch, NativeInputActions, FontSupport,
    │        ServerDescriptionTranslation, MultiplayerSettingsTranslation,
-   │        CraftInstructionsTranslation, TranslationIcon, TranslationRing
-   ├─ Translation/ 缓存、服务、RichTextProtector、Providers/（8 个后端）
-   └─ UI/SettingsWindow.cs（F8 回退设置窗）
+   │        CraftInstructionsTranslation, TranslationIcon, TranslationRing, AutoSend
+   └─ Translation/ 缓存、服务、RichTextProtector、TextFilter、LanguageDetector、
+                   HotkeyCombo、Providers/（8 个后端）
 ```
 
 构建产物：`build/SimpleTranslation.dll`（游戏 DLL 只引用、不打包）。
@@ -94,9 +94,11 @@ SimpleTranslation/
 
 ### 2.4 原版按键（Rewired）
 
-- patch `Rewired.InputManager_Base.Awake` Prefix 注入 action（id 92001/92002），patch
-  `GameInputs.IsActionInMapCategory` 放行 `Other`；默认 F8 设置、F7 翻译（F9 不可用）。
-- 反向翻译另有物理兜底键 `Translation/ReverseHotkey`（默认 F7）。
+- patch `Rewired.InputManager_Base.Awake` Prefix 注入 `SimpleTranslation_TranslateInput`
+  （id 92001），patch `GameInputs.IsActionInMapCategory` 放行 `Other`；默认 F7，无物理兜底
+  （0.6.2 移除 `ReverseHotkey`/`UI/Hotkey` 与 F8 设置窗）。
+- 换行组合键不走 Rewired：`Translation/NewLineCombo`（默认 `Ctrl+Enter`）由 `HotkeyCombo`
+  直接读 Unity 输入，因为原版按键页不能绑定纯修饰键组合。
 
 ---
 
@@ -109,10 +111,10 @@ SimpleTranslation/
   （0.3.9 删掉前缀匹配，否则短消息会借用长消息译文）。
 - **失败提示**：写进行 RichText（双语在译文行、覆写在名字后、气泡在 tooltip），字号/行高/缩进
   与消息一致，按行宽截断；左键按行命中重试（精确匹配，30s 兜底），右键复制。
-- **反向翻译**：输入框 → F7/绑定键 → `ReverseTargetLanguage`（默认 en-US）→ 写回；EN 按钮叠
-  渐隐蓝环，失败红环；语言面板原生 Juicy（两列，程序化 TMP 标签）。
-- **反向失效兜底**：聊天栏场景重建后 `ChatUi.EnsureAlive()` 重装；`ReverseHotkey` 物理键；
-  语言面板位置 clamp。
+- **反向翻译**：输入框 → `SimpleTranslation_TranslateInput`（默认 F7）→
+  `ReverseTargetLanguage`（默认 en-US）→ 写回；EN 按钮叠渐隐蓝环，失败红环；语言面板原生
+  Juicy（两列 + 顶部模式行，程序化 TMP 标签）。
+- **反向失效兜底**：聊天栏场景重建后 `ChatUi.EnsureAlive()` 重装；语言面板位置 clamp。
 - **输入框布局**：`DetachRectStyle` 删样式 rect/padding，`ApplyPanel` 每帧写；消息框高 =
   `ChatHeight - (InputLines-1)*LineHeight`；`chat-input` stretch 每帧归零；行高 = 48+(n-1)*26.88。
 - **输入框视觉**：程序化 256×256/radius80（4x 超采样 + 1px 羽化）圆角，`ppuMult=4` 固定 20 单位；
@@ -226,7 +228,7 @@ SimpleTranslation/
     误认成新原文，切回原文时不生效（0.5.3 修）。
 20. **反向翻译失效**：聊天栏场景重建后 `ChatUi._script` 可能指向旧实例 → `ReadInput()` 空 →
     按键静默 return；`ChatUi.EnsureAlive()`（0.5s）重装。Rewired action 可能丢失 → 自定义
-    绑定键失效，`ReverseHotkey` 物理兜底；语言面板位置 clamp。0.5.5 起改为**跟随玩家实际
+    绑定键失效；语言面板位置 clamp。0.5.5 起改为**跟随玩家实际
     聚焦的输入框**：`ChatUi.Tick()` 每帧从 `EventSystem.currentSelectedGameObject` 向上找
     `InputWidget`（`chat-input`）记为 `_lastChatInput`；`ReadInput/WriteInput/GetContext` 用
     `ResolveInput()`（聚焦框 → `_script` 的 `chat-input` → 扫描所有聊天栏、优先有文本的）。
@@ -269,15 +271,18 @@ SimpleTranslation/
     后放行（按钮不受换行/发送交换影响）；`NativeInputActions.NewLinePressed()` 为 true 时吞掉
     （换行键也会触发 TMP onSubmit，避免重复插入/发送）；`SwapNewLineAndSend` 开启时 Enter
     改为插入换行；自动模式下 `AutoSend.Begin(message)`。换行键注册为
-    `SimpleTranslation_NewLine`（默认 `KeypadEnter`，`Translation/NewLineHotkey` 物理兜底），
-    `Plugin.Update` 在输入框聚焦时处理：默认插入 `\n`（按 `TMP_InputField.caretPosition`
-    插入并 `ActivateInputField`），交换开启时改为发送（自动模式 `Begin`，手动 `SendNow`）。
+    （0.6.2 起不再用 Rewired：`Translation/NewLineCombo` 默认 `Ctrl+Enter`，由 `HotkeyCombo`
+    直接读 Unity 输入，原版按键页无法绑定纯修饰键组合）。`Plugin.Update` 在输入框聚焦且
+    组合键按下时处理：默认插入 `\n`（按 `TMP_InputField.caretPosition` 插入并
+    `ActivateInputField`），交换开启时改为发送（自动模式 `Begin`，手动 `SendNow`）；
+    `ChatUi` 每帧把 `lineType` 固定为 `MultiLineSubmit`，TMP 不再自己插入换行（0.6.1 的
+    三连换行就是 TMP 和我们各插一次 + 组合键重复处理）。
     语言面板背景改为 `ChatUi` 的程序化圆角 sprite（20 单位、Sliced）+ `chat-background` 的
     `Image.color`，不再是直角黑框。
 
 ---
 
-## 6. 待实机验证（0.6.1，精简）
+## 6. 待实机验证（0.6.2，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -305,10 +310,11 @@ SimpleTranslation/
     清空输入；翻译中按 ESC 取消（输入保留、迟到结果不覆盖）；失败红圈时不发送不清空；
     自动模式按 F7 无反应；切回手动后 F7 恢复。
 11. 回车发送：自动模式下按 Enter 也会先翻译再发出（日志 `auto send: translating`），不再直接发原文。
-12. 换行：设置→按键→Other 里有 `SimpleTranslation: Insert New Line`（默认小键盘回车）；
-    聊天框聚焦时按它插入换行且保持焦点；`SwapNewLineAndSend=true` 后 Enter 换行、换行键发送。
-13. 语言下拉框背景与聊天框一致（圆角、半透明深色），不再是一块直角黑框。
-14. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
+12. 换行：聊天框聚焦按 `Ctrl+Enter` 只插一次换行且保持焦点；`SwapNewLineAndSend=true` 后
+    Enter 换行、`Ctrl+Enter` 发送。设置→按键→Other 里只剩 `Translate Chat Input` 一项。
+13. 语言下拉框：选「自动/手动」后立即关闭；点面板外任意位置关闭；背景与聊天框同款。
+14. 启动无 F8 设置窗；`UI/Hotkey`、`ReverseHotkey`、`NewLineHotkey` 配置不再出现。
+15. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
 
 ---
 

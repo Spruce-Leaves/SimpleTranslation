@@ -155,6 +155,32 @@ namespace SimpleTranslation
             {
                 // never break the game's UI loop
             }
+
+            EnsureLineType();
+        }
+
+        /// <summary>
+        /// The chat input must submit on Enter without inserting a line break:
+        /// the plugin inserts line breaks itself for the newline combo. On a
+        /// MultiLineNewline field TMP would add its own break and the combo
+        /// would then insert a second one.
+        /// </summary>
+        private static void EnsureLineType()
+        {
+            var input = _lastChatInput;
+            if (input == null || input.gameObject == null)
+            {
+                input = GetInput();
+            }
+
+            var field = input != null ? input.Input : null;
+            if (field == null ||
+                field.lineType == TMP_InputField.LineType.MultiLineSubmit)
+            {
+                return;
+            }
+
+            field.lineType = TMP_InputField.LineType.MultiLineSubmit;
         }
 
         /// <summary>
@@ -543,11 +569,11 @@ namespace SimpleTranslation
         }
 
         /// <summary>
-        /// Handles the dedicated new-line hotkey. In the default mapping it
-        /// inserts a line break; with SwapNewLineAndSend it sends the draft
-        /// instead (the key roles are swapped).
+        /// Handles the newline combo. In the default mapping it inserts a line
+        /// break; with SwapNewLineAndSend it sends the draft instead (the key
+        /// roles are swapped).
         /// </summary>
-        internal static void HandleNewLineKey()
+        internal static void HandleNewLineCombo()
         {
             var settings = SimpleTranslationPlugin.Settings;
             if (settings != null && settings.SwapNewLineAndSend.Value)
