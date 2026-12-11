@@ -6,6 +6,7 @@ using System.Xml.Linq;
 using Jundroo.Juicy;
 using Jundroo.Juicy.Widgets;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace SimpleTranslation
 {
@@ -116,6 +117,7 @@ namespace SimpleTranslation
 
                 _panel.EventHandler = Callbacks;
                 _panel.SetVisible(true);
+                ApplyBackground(_panel);
                 AddButtonLabels(_panel);
                 RefreshModeLabels();
                 SimpleTranslationPlugin.DebugLog("language menu: native panel opened");
@@ -146,6 +148,81 @@ namespace SimpleTranslation
                     + (ex.InnerException != null ? ex.InnerException.Message : ex.Message));
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Gives the panel the same rounded, translucent look as the chat input
+        /// (sprite from the input row, colour sampled from chat-background).
+        /// </summary>
+        private static void ApplyBackground(Widget panel)
+        {
+            if (panel == null || panel.Rect == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var widget = panel.FindWidget("langmenu-background");
+                var image = widget != null ? widget.GetComponent<Image>() : null;
+                if (image == null)
+                {
+                    var images = panel.Rect.GetComponentsInChildren<Image>(true);
+                    if (images.Length > 0)
+                    {
+                        image = images[0];
+                    }
+                }
+
+                if (image == null)
+                {
+                    return;
+                }
+
+                var rounded = ChatUi.RoundedPanelSprite();
+                if (rounded != null)
+                {
+                    image.sprite = rounded;
+                    image.type = Image.Type.Sliced;
+                }
+
+                var chatImage = ChatBackgroundImage();
+                image.color = chatImage != null
+                    ? chatImage.color
+                    : new Color(0f, 0f, 0f, 0.82f);
+
+                if (image.color.a < 0.35f)
+                {
+                    image.color = new Color(0f, 0f, 0f, 0.82f);
+                }
+
+                var canvas = panel.Rect.GetComponentInParent<Canvas>();
+                var referencePpu = canvas != null && canvas.referencePixelsPerUnit > 0f
+                    ? canvas.referencePixelsPerUnit
+                    : 100f;
+                var pixelsPerUnit = rounded != null
+                    ? rounded.pixelsPerUnit / referencePpu
+                    : 1f;
+                image.pixelsPerUnitMultiplier = pixelsPerUnit > 0.0001f
+                    ? 80f / (pixelsPerUnit * 20f)
+                    : 4f;
+                image.preserveAspect = false;
+                image.raycastTarget = true;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "language menu: background style failed: " + ex);
+            }
+        }
+
+        private static Image ChatBackgroundImage()
+        {
+            var script = ChatUi.GetScript();
+            var widget = script != null && script.Widget != null
+                ? script.Widget.FindWidget("chat-background")
+                : null;
+            return widget != null ? widget.GetComponent<Image>() : null;
         }
 
         public static void Draw()
@@ -377,7 +454,7 @@ namespace SimpleTranslation
             builder.Append("<Empty id=\"simpletranslation-langmenu\" anchor=\"MiddleCenter\" position=\"")
                 .Append(Mathf.RoundToInt(offsetX)).Append(' ').Append(Mathf.RoundToInt(offsetY - ModeHeaderHeight * 0.5f))
                 .Append("\" width=\"340\" sizeFitter=\"Vertical\">");
-            builder.Append("<Image color=\"#000000D0\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
+            builder.Append("<Image id=\"langmenu-background\" color=\"#000000D0\" raycastTarget=\"true\" ignoreLayout=\"true\" />");
             builder.Append("<VerticalLayout id=\"lang-list\" spacing=\"2\" padding=\"8\" anchor=\"TopStretch\" sizeFitter=\"Vertical\">");
             // Reverse-translation mode header (auto/manual are mutually exclusive).
             builder.Append("<Text text=\"反向翻译模式\" fontSize=\"16\" alignment=\"Center\" />");

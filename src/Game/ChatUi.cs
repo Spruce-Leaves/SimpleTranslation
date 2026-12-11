@@ -27,6 +27,7 @@ namespace SimpleTranslation
         private static Image _sendButtonImage;
         private static readonly List<Image> InputBackgrounds = new List<Image>();
         private static Sprite _inputBackgroundSprite;
+        private static Sprite _panelSprite;
         private static float _inputBackgroundMultiplier = 1f;
 
         /// <summary>Corner radius of the input row, in canvas units.</summary>
@@ -509,6 +510,78 @@ namespace SimpleTranslation
         {
             var input = ResolveInput();
             return input != null ? input.Text : null;
+        }
+
+        /// <summary>True while the player is typing in the chat input.</summary>
+        internal static bool IsInputFocused()
+        {
+            var input = ResolveInput();
+            var field = input != null ? input.Input : null;
+            return field != null && field.isFocused;
+        }
+
+        /// <summary>Inserts a line break at the caret and keeps the input focused.</summary>
+        internal static bool InsertNewline()
+        {
+            var input = ResolveInput();
+            var field = input != null ? input.Input : null;
+            if (field == null)
+            {
+                return false;
+            }
+
+            var text = field.text ?? string.Empty;
+            var caret = Mathf.Clamp(field.caretPosition, 0, text.Length);
+            field.text = text.Insert(caret, "\n");
+            field.caretPosition = caret + 1;
+            field.stringPosition = caret + 1;
+            field.selectionAnchorPosition = field.caretPosition;
+            field.selectionFocusPosition = field.caretPosition;
+            field.ActivateInputField();
+            SimpleTranslationPlugin.DebugLog("newline inserted at " + caret);
+            return true;
+        }
+
+        /// <summary>
+        /// Handles the dedicated new-line hotkey. In the default mapping it
+        /// inserts a line break; with SwapNewLineAndSend it sends the draft
+        /// instead (the key roles are swapped).
+        /// </summary>
+        internal static void HandleNewLineKey()
+        {
+            var settings = SimpleTranslationPlugin.Settings;
+            if (settings != null && settings.SwapNewLineAndSend.Value)
+            {
+                var text = ReadInput();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return;
+                }
+
+                if (AutoSend.IsAuto)
+                {
+                    AutoSend.Begin(text);
+                }
+                else
+                {
+                    AutoSend.SendNow(text);
+                }
+
+                return;
+            }
+
+            InsertNewline();
+        }
+
+        /// <summary>Rounded 9-slice sprite used for the language menu background.</summary>
+        internal static Sprite RoundedPanelSprite()
+        {
+            if (_panelSprite == null)
+            {
+                _panelSprite = CreateRoundedRectSprite();
+            }
+
+            return _panelSprite;
         }
 
         public static void WriteInput(string text)

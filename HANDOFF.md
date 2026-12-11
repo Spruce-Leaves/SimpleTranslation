@@ -1,8 +1,8 @@
 ﻿# SimpleTranslation 交接文档
 
 > 插件：SimplePlanes 2 聊天栏实时翻译（BepInEx 5 / Harmony）。
-> 最新：版本 **0.6.0**，构建 `50ae1952`（257,536 字节）。
-> HANDOFF 最后修订：2026-12（0.6.0：反向翻译自动模式）。
+> 最新：版本 **0.6.1**，构建 `d2588378`（260,608 字节）。
+> HANDOFF 最后修订：2026-12（0.6.1：回车发送拦截/换行键/面板背景）。
 > 先读仓库根目录的 `SP2_BepInEx5_Plugin_Development_Guide.md`；本文只记本插件结论。
 
 ---
@@ -261,10 +261,23 @@ SimpleTranslation/
     ESC（`Input.GetKeyDown`）取消 → 隐藏蓝圈、保留输入，迟到结果按 `_canceled` 丢弃；
     30s 超时同样丢弃结果。`_translating` 期间再次点发送被吞掉，避免发出未翻译文本。
     自动模式关闭 F7：`Plugin.Update` 用 `!AutoSend.IsAuto` 守卫 `TranslateInputPressed`。
+24. **回车发送/换行键（0.6.1）**：所有用户发送都经过 `MultiplayerChatScript.SendChatMessage`
+    （按钮：`OnSendClicked` → SendChatMessage；回车：`TMP_InputField.onSubmit` →
+    `<OnWidgetInitialized>b__12_0` → SendChatMessage）。0.6.0 只 patch 了 OnSendClicked，所以
+    回车绕过了自动翻译。0.6.1 新增 `SendChatMessage` Prefix：`AutoSend.IsSending` 放行
+    （自己反射发送）；`OnSendClicked` 手动模式 `MarkFromButton`，被 Prefix `ConsumeFromButton`
+    后放行（按钮不受换行/发送交换影响）；`NativeInputActions.NewLinePressed()` 为 true 时吞掉
+    （换行键也会触发 TMP onSubmit，避免重复插入/发送）；`SwapNewLineAndSend` 开启时 Enter
+    改为插入换行；自动模式下 `AutoSend.Begin(message)`。换行键注册为
+    `SimpleTranslation_NewLine`（默认 `KeypadEnter`，`Translation/NewLineHotkey` 物理兜底），
+    `Plugin.Update` 在输入框聚焦时处理：默认插入 `\n`（按 `TMP_InputField.caretPosition`
+    插入并 `ActivateInputField`），交换开启时改为发送（自动模式 `Begin`，手动 `SendNow`）。
+    语言面板背景改为 `ChatUi` 的程序化圆角 sprite（20 单位、Sliced）+ `chat-background` 的
+    `Image.color`，不再是直角黑框。
 
 ---
 
-## 6. 待实机验证（0.6.0，精简）
+## 6. 待实机验证（0.6.1，精简）
 
 1. 聊天：overwrite/bilingual/bubble、译文/原文、失败红叉左键重试（一次命中）/右键复制、
    反向 F7+EN 按钮+语言面板。
@@ -291,7 +304,11 @@ SimpleTranslation/
     手动模式下点发送立即发出（不翻译）；自动模式下点发送先转蓝圈、译文到达后自动发出并
     清空输入；翻译中按 ESC 取消（输入保留、迟到结果不覆盖）；失败红圈时不发送不清空；
     自动模式按 F7 无反应；切回手动后 F7 恢复。
-11. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
+11. 回车发送：自动模式下按 Enter 也会先翻译再发出（日志 `auto send: translating`），不再直接发原文。
+12. 换行：设置→按键→Other 里有 `SimpleTranslation: Insert New Line`（默认小键盘回车）；
+    聊天框聚焦时按它插入换行且保持焦点；`SwapNewLineAndSend=true` 后 Enter 换行、换行键发送。
+13. 语言下拉框背景与聊天框一致（圆角、半透明深色），不再是一块直角黑框。
+14. 其它：中文字体无方块；其他模组/零件输入框不受影响；`BepInEx/plugins` 无重复 DLL。
 
 ---
 
@@ -334,10 +351,11 @@ SimpleTranslation/
 | `0.5.4` / `7320ef8c` | 语言排除黑名单：本地语言检测 + `Enqueue`/`TryGetVisible` 双层过滤 |
 | `0.5.5` / `3f8fcb34` | 反向翻译跟随聚焦输入框；`EnsureAlive` 识别注入物被重建；语言按钮重绑 |
 | `0.5.6` / `ba86d864` | 过滤配置组：整句黑名单/基础拦截/片段黑名单占位 |
-| `0.6.0` / `50ae1952` | 反向翻译自动模式：发送先翻译、ESC 取消、失败不发送；语言菜单顶部模式按钮（最新） |
+| `0.6.0` / `50ae1952` | 反向翻译自动模式：发送先翻译、ESC 取消、失败不发送；语言菜单顶部模式按钮 |
+| `0.6.1` / `d2588378` | 回车发送也走自动翻译；换行绑定键/交换开关；语言面板聊天框同款背景（最新） |
 
-最新：`build/SimpleTranslation.dll`，257,536 字节，
-SHA256 `50ae1952790fa0eb38442c29810c419969b8ecf98b4e56450916d717e938ca7f`。
+最新：`build/SimpleTranslation.dll`，260,608 字节，
+SHA256 `d258837859c95df766f623eaa07dc83655e385a14201e6a5b1cf27bae2bd80cb`。
 
 ---
 

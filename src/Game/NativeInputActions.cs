@@ -29,20 +29,25 @@ namespace SimpleTranslation
     {
         internal const string ToggleSettings = "SimpleTranslation_ToggleSettings";
         internal const string TranslateInput = "SimpleTranslation_TranslateInput";
+        internal const string NewLine = "SimpleTranslation_NewLine";
         internal const string MapCategoryName = "Other";
 
         private const int FirstActionId = 92001;
 
-        private static readonly string[] ActionNames = { ToggleSettings, TranslateInput };
+        private static readonly string[] ActionNames =
+        {
+            ToggleSettings, TranslateInput, NewLine,
+        };
 
         private static readonly string[] Descriptions =
         {
             "SimpleTranslation: Open/Close Settings",
             "SimpleTranslation: Translate Chat Input",
+            "SimpleTranslation: Insert New Line",
         };
 
         // KeyCode names (Rewired.KeyboardKeyCode is parsed by name at runtime).
-        private static readonly string[] DefaultKeyNames = { "F8", "F7" };
+        private static readonly string[] DefaultKeyNames = { "F8", "F7", "KeypadEnter" };
 
         private static bool _installed;
         private static bool _injected;
@@ -144,6 +149,22 @@ namespace SimpleTranslation
                     ? SimpleTranslationPlugin.Settings.ReverseHotkey.Value
                     : null);
             return key != KeyCode.None && key != KeyCode.F7 && Input.GetKeyDown(key);
+        }
+
+        internal static bool NewLinePressed()
+        {
+            if (WasPressed(NewLine, KeyCode.KeypadEnter))
+            {
+                return true;
+            }
+
+            // Physical fallback for when Rewired's action vanished (same
+            // pattern as the reverse-translate hotkey).
+            var key = ParseKeyCode(
+                SimpleTranslationPlugin.Settings != null
+                    ? SimpleTranslationPlugin.Settings.NewLineHotkey.Value
+                    : null);
+            return key != KeyCode.None && key != KeyCode.KeypadEnter && Input.GetKeyDown(key);
         }
 
         private static KeyCode ParseKeyCode(string name)

@@ -106,6 +106,10 @@ namespace SimpleTranslation
             {
                 if (!AutoSend.IsAuto)
                 {
+                    // Let the game send it, but remember that the next
+                    // SendChatMessage call came from the button so the
+                    // newline/send swap only affects the keyboard.
+                    AutoSend.MarkFromButton();
                     return true;
                 }
 
@@ -128,6 +132,73 @@ namespace SimpleTranslation
             {
                 SimpleTranslationPlugin.Log?.LogWarning(
                     "SimpleTranslation: auto send prefix failed: " + ex);
+                return true;
+            }
+        }
+
+        private static void Postfix()
+        {
+            AutoSend.ConsumeFromButton();
+        }
+    }
+
+    /// <summary>
+    /// All user sends go through SendChatMessage: the send button calls it from
+    /// OnSendClicked, and the Enter key calls it from the input field's
+    /// onSubmit listener. Patching it here is what makes Enter respect auto
+    /// mode and the newline/send swap.
+    /// </summary>
+    [HarmonyPatch(typeof(MultiplayerChatScript), "SendChatMessage")]
+    internal static class PatchSendChatMessage
+    {
+        private static bool Prefix(string message)
+        {
+            try
+            {
+                if (AutoSend.IsSending)
+                {
+                    return true;
+                }
+
+                if (NativeInputActions.NewLinePressed())
+                {
+                    // The dedicated newline key also reaches TMP_InputField's
+                    // onSubmit. Its handler already inserted the line break (or
+                    // sent, when the keys are swapped), so swallow this submit.
+                    return false;
+                }
+
+                if (AutoSend.ConsumeFromButton())
+                {
+                    // The button path was already handled by PatchOnSendClicked.
+                    return true;
+                }
+
+                var settings = SimpleTranslationPlugin.Settings;
+                if (settings == null || string.IsNullOrWhiteSpace(message))
+                {
+                    return true;
+                }
+
+                if (settings.SwapNewLineAndSend.Value)
+                {
+                    // Swapped: Enter inserts a newline, the dedicated newline
+                    // hotkey performs the send.
+                    ChatUi.InsertNewline();
+                    return false;
+                }
+
+                if (AutoSend.IsAuto)
+                {
+                    return !AutoSend.Begin(message);
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.Log?.LogWarning(
+                    "SimpleTranslation: send guard failed: " + ex);
                 return true;
             }
         }

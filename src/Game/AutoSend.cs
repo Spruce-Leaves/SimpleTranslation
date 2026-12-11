@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Reflection;
 using Assets.Scripts.Flight.UI;
 using HarmonyLib;
@@ -27,6 +27,8 @@ namespace SimpleTranslation
         private static string _text;
         private static string _canceled;
         private static float _since;
+        private static bool _sending;
+        private static bool _fromButton;
         private static MethodInfo _sendMethod;
 
         public static bool IsAuto
@@ -41,6 +43,25 @@ namespace SimpleTranslation
         public static bool IsBusy
         {
             get { return _translating; }
+        }
+
+        /// <summary>True while SendNow reflection-calls the game's sender.</summary>
+        internal static bool IsSending
+        {
+            get { return _sending; }
+        }
+
+        /// <summary>Marks the next SendChatMessage call as coming from the send button.</summary>
+        internal static void MarkFromButton()
+        {
+            _fromButton = true;
+        }
+
+        internal static bool ConsumeFromButton()
+        {
+            var value = _fromButton;
+            _fromButton = false;
+            return value;
         }
 
         /// <summary>
@@ -128,7 +149,7 @@ namespace SimpleTranslation
                 }
 
                 ChatUi.WriteInput(result.Translation);
-                Send(result.Translation);
+                SendNow(result.Translation);
                 ChatUi.HideReverseStatus();
                 return true;
             }
@@ -150,9 +171,15 @@ namespace SimpleTranslation
             _translating = false;
             _text = null;
             _canceled = null;
+            _sending = false;
+            _fromButton = false;
         }
 
-        private static void Send(string translation)
+        /// <summary>
+        /// Sends the translation through the game's own sender and clears the
+        /// draft. Also used by the swapped new-line key.
+        /// </summary>
+        internal static void SendNow(string translation)
         {
             if (string.IsNullOrEmpty(translation))
             {
@@ -182,7 +209,16 @@ namespace SimpleTranslation
                     return;
                 }
 
-                _sendMethod.Invoke(script, new object[] { translation });
+                _sending = true;
+                try
+                {
+                    _sendMethod.Invoke(script, new object[] { translation });
+                }
+                finally
+                {
+                    _sending = false;
+                }
+
                 ChatUi.WriteInput(string.Empty);
                 SimpleTranslationPlugin.DebugLog("auto send: sent '" + translation + "'");
             }

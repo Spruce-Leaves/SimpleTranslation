@@ -28,6 +28,8 @@ namespace SimpleTranslation
         public ConfigEntry<string> ReverseTargetLanguage { get; }
         public ConfigEntry<string> ReverseMode { get; }
         public ConfigEntry<string> ReverseHotkey { get; }
+        public ConfigEntry<string> NewLineHotkey { get; }
+        public ConfigEntry<bool> SwapNewLineAndSend { get; }
 
         public ConfigEntry<string> OpenAiBaseUrl { get; }
         public ConfigEntry<string> OpenAiApiKey { get; }
@@ -161,6 +163,16 @@ namespace SimpleTranslation
                 Label("反向翻译的物理兜底键（Unity KeyCode 名称，如 F7、F6、F8）。"
                     + "游戏内按键动作失效时用它；如果在 设置→按键→Other 里改过绑定，把这里改成同一个键。",
                     "翻译接口", "反向翻译兜底键"));
+
+            NewLineHotkey = config.Bind("Translation", "NewLineHotkey", "KeypadEnter",
+                Label("聊天输入框的换行物理兜底键（Unity KeyCode 名称，默认小键盘回车）。"
+                    + "已注册成原版按键动作 SimpleTranslation_NewLine，可在 设置→按键→Other 改键；"
+                    + "仅在注入失败时用这里的兜底键。",
+                    "翻译接口", "换行兜底键"));
+
+            SwapNewLineAndSend = config.Bind("Translation", "SwapNewLineAndSend", false,
+                Label("交换换行键与发送键：开启后 Enter 在输入框插入换行，换行键改为发送。",
+                    "翻译接口", "交换换行/发送键"));
 
             Proxy = config.Bind("Translation", "Proxy", "",
                 Label("可选：HTTP 代理地址，例如 http://127.0.0.1:7890（Clash 默认端口）。留空=跟随系统代理；"
