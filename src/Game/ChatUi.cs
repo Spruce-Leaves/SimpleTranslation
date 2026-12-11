@@ -20,8 +20,7 @@ namespace SimpleTranslation
         private static MultiplayerChatScript _script;
         private static InputWidget _lastChatInput;
         private static TextMeshProUGUI _label;
-        private static bool _labelModeKnown;
-        private static bool _labelModeAuto;
+        private static Image _autoDot;
         private static Scrollbar _inputScrollbar;
         private static RectTransform _langButtonRect;
         private static RectTransform _sendButtonRect;
@@ -159,7 +158,7 @@ namespace SimpleTranslation
             }
 
             EnsurePlaceholderAlignment();
-            EnsureModeLabelOutline();
+            EnsureAutoDot();
         }
 
         /// <summary>
@@ -188,40 +187,85 @@ namespace SimpleTranslation
             }
         }
 
+        /// <summary>Blue dot marking auto reverse-translation mode.</summary>
+        private static readonly Color AutoDotColor = new Color32(0x20, 0x4A, 0xFF, 0xFF);
+
         /// <summary>
-        /// A blue outline marks auto reverse-translation mode; the label text
-        /// itself stays white. Applied only when the mode changes because
-        /// touching the outline rebuilds the TMP material.
+        /// Draws the auto-mode dot at the top-right of the label's second
+        /// letter (8px, #204AFF); hidden in manual mode.
         /// </summary>
-        private static void EnsureModeLabelOutline()
+        private static void EnsureAutoDot()
         {
             if (_label == null || _label.gameObject == null)
             {
                 return;
             }
 
-            var auto = AutoSend.IsAuto;
-            if (_labelModeKnown && _labelModeAuto == auto)
+            if (_autoDot == null || _autoDot.gameObject == null ||
+                _autoDot.rectTransform.parent != _label.rectTransform)
+            {
+                CreateAutoDot();
+            }
+
+            if (_autoDot == null)
             {
                 return;
             }
 
-            _labelModeKnown = true;
-            _labelModeAuto = auto;
-            _label.color = Color.white;
-
-            if (!auto)
+            // Older builds outlined the label; clear it so the dot is the only
+            // mode indicator.
+            if (_label.outlineWidth != 0f)
             {
                 _label.outlineWidth = 0f;
+            }
+
+            var show = AutoSend.IsAuto;
+            if (_autoDot.gameObject.activeSelf != show)
+            {
+                _autoDot.gameObject.SetActive(show);
+            }
+
+            if (!show)
+            {
                 return;
             }
 
-            var color = _sendButtonImage != null
-                ? _sendButtonImage.color
-                : new Color(0.35f, 0.75f, 1f, 1f);
-            color.a = 1f;
-            _label.outlineColor = color;
-            _label.outlineWidth = 0.2f;
+            if (_autoDot.color != (Color)AutoDotColor)
+            {
+                _autoDot.color = AutoDotColor;
+            }
+
+            _label.ForceMeshUpdate();
+            var info = _label.textInfo;
+            if (info != null && info.characterCount > 0)
+            {
+                var index = info.characterCount > 1 ? 1 : info.characterCount - 1;
+                var ch = info.characterInfo[index];
+                _autoDot.rectTransform.localPosition =
+                    new Vector3(ch.topRight.x + 3f, ch.topRight.y + 3f, 0f);
+            }
+        }
+
+        private static void CreateAutoDot()
+        {
+            if (_autoDot != null && _autoDot.gameObject != null)
+            {
+                UnityEngine.Object.Destroy(_autoDot.gameObject);
+            }
+
+            var go = new GameObject("AutoDot");
+            var rect = go.AddComponent<RectTransform>();
+            rect.SetParent(_label.rectTransform, false);
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(8f, 8f);
+
+            var image = go.AddComponent<Image>();
+            image.sprite = CircleSprite;
+            image.color = AutoDotColor;
+            image.raycastTarget = false;
+            _autoDot = image;
         }
 
         /// <summary>
@@ -1030,7 +1074,6 @@ namespace SimpleTranslation
 
             _label = label;
             _label.text = ShortLanguage();
-            _labelModeKnown = false;
 
             var button = existing.GetComponent<Button>();
             if (button != null)
@@ -1061,7 +1104,6 @@ namespace SimpleTranslation
             label.color = Color.white;
             label.raycastTarget = false;
             label.text = ShortLanguage();
-            _labelModeKnown = false;
             return label;
         }
 
