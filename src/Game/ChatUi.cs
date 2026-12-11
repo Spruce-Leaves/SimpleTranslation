@@ -668,37 +668,6 @@ namespace SimpleTranslation
             AutoSend.SendNow(text);
         }
 
-        /// <summary>
-        /// Handles the newline combo. In the default mapping it inserts a line
-        /// break; with SwapNewLineAndSend it sends the draft instead (the key
-        /// roles are swapped).
-        /// </summary>
-        internal static void HandleNewLineCombo()
-        {
-            var settings = SimpleTranslationPlugin.Settings;
-            if (settings != null && settings.SwapNewLineAndSend.Value)
-            {
-                var text = ReadInput();
-                if (string.IsNullOrWhiteSpace(text))
-                {
-                    return;
-                }
-
-                if (AutoSend.IsAuto)
-                {
-                    AutoSend.Begin(text);
-                }
-                else
-                {
-                    AutoSend.SendNow(text);
-                }
-
-                return;
-            }
-
-            InsertNewline();
-        }
-
         /// <summary>Rounded 9-slice sprite used for the language menu background.</summary>
         internal static Sprite RoundedPanelSprite()
         {

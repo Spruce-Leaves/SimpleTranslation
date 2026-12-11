@@ -13,7 +13,7 @@ namespace SimpleTranslation
     {
         public const string PluginGuid = "com.sp2.simpletranslation";
         public const string PluginName = "SimpleTranslation";
-        public const string PluginVersion = "0.6.6";
+        public const string PluginVersion = "0.6.7";
 
         /// <summary>GravyMenu discovers this constant by reflection and builds a settings page from this plugin's ConfigFile.</summary>
         public const string GravyMenuTab = "简单翻译";
@@ -131,11 +131,9 @@ namespace SimpleTranslation
                 NativeInputActions.Tick();
                 LanguageMenu.Tick();
 
-                var newLineCombo = Settings != null ? Settings.ResolveNewLineCombo() : null;
-                if (ChatUi.IsInputFocused() && newLineCombo != null && newLineCombo.IsPressed())
-                {
-                    ChatUi.HandleNewLineCombo();
-                }
+                // Enter / Ctrl+Enter are handled in PatchChatInputFieldUpdate
+                // (TMP's OnUpdateSelected). Handling them here too inserted the
+                // break twice.
                 ServerDescriptionTranslation.Tick();
                 MultiplayerSettingsTranslation.Tick();
                 CraftInstructionsTranslation.Tick();
