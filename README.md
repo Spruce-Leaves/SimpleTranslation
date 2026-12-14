@@ -160,7 +160,6 @@ Model = "deepseek-chat"
 ```bash
 ./build.sh        # Linux/CI，离线，输出 build/SimpleTranslation.dll
 ./build.ps1       # Windows
-./install.ps1 -GameRoot "<Steam>/steamapps/common/SimplePlanes 2"
 ```
 
 - `.cs/.csproj/.ps1/.md` 需要 UTF-8 BOM；`build.sh` 注入 AssemblyVersion。
