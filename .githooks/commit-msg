@@ -1,0 +1,16 @@
+#!/bin/sh
+# Verify the commit message itself does not carry a credential.
+set -u
+
+msg_file=${1:-}
+[ -n "$msg_file" ] && [ -f "$msg_file" ] || exit 0
+
+# Drop git's comment lines (grep pattern: sk-XXXX etc. with realistic lengths).
+if grep -Ev '^#' "$msg_file" \
+    | grep -Eai 'sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----' >/dev/null; then
+    echo "[secret-scan] blocked: the commit message looks like it contains a credential." >&2
+    echo "[secret-scan] Reword the message; bypass only if it is a reviewed false positive." >&2
+    exit 1
+fi
+
+exit 0

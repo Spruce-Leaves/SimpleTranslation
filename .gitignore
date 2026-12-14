@@ -1,0 +1,14 @@
+bin/
+obj/
+*.user
+*.pdb
+*.deps.json
+install.*
+build/*.g.cs
+*.log
+*.cfg
+*.bak
+dist/
+temp/
+# 交接文档仅本地保留，不随仓库发布
+HANDOFF.md
