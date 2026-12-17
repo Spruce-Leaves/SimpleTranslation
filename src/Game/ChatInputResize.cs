@@ -410,7 +410,7 @@ namespace SimpleTranslation
                     LayoutRebuilder.ForceRebuildLayoutImmediate(text.rectTransform);
                 }
 
-                field.ForceLabelUpdate();
+                ChatUi.ResyncInputLayout(field);
             }
             catch (Exception ex)
             {
@@ -436,10 +436,11 @@ namespace SimpleTranslation
             }
 
             // Input row: fixed top edge, grows downward.
+            var inputPanelChanged = false;
             var inputWidget = _inputPanel != null ? _inputPanel.GetComponent<Widget>() : null;
             if (inputWidget != null && _inputPanel != null)
             {
-                ChatLayout.ApplyPanel(
+                inputPanelChanged = ChatLayout.ApplyPanel(
                     inputWidget,
                     ChatLayout.MiddleLeftAnchor,
                     ChatLayout.MiddleLeftPivot,
@@ -458,18 +459,20 @@ namespace SimpleTranslation
                 // flight-input default (which produced a negative sizeDelta).
                 ChatLayout.SetHeightStyle(_input, inputHeight);
                 ChatUi.EnsureFloatingButtons();
-                ChatUi.EnsureInputPadding(_input);
+                var paddingChanged = ChatUi.EnsureInputPadding(_input);
                 ChatUi.EnsureInputBackground();
                 var stretched = ChatLayout.EnforceStretch(_input);
                 var inputField = _input.Input;
                 if (inputField != null)
                 {
+                    var lineTypeChanged = false;
                     var lineType = lines > 1
                         ? TMP_InputField.LineType.MultiLineNewline
                         : TMP_InputField.LineType.SingleLine;
                     if (inputField.lineType != lineType)
                     {
                         inputField.lineType = lineType;
+                        lineTypeChanged = true;
                     }
 
                     if (inputField.lineLimit != 0)
@@ -481,9 +484,11 @@ namespace SimpleTranslation
                     // overflows the visible input area.
                     var overflow = lines > 1 && IsInputOverflowing(inputField);
                     var scrollbar = overflow ? ChatUi.GetInputScrollbar() : null;
+                    var scrollbarChanged = false;
                     if (inputField.verticalScrollbar != scrollbar)
                     {
                         inputField.verticalScrollbar = scrollbar;
+                        scrollbarChanged = true;
                     }
 
                     if (overflow != _lastOverflow)
@@ -495,6 +500,7 @@ namespace SimpleTranslation
                     // One line: center the glyphs inside the row. Several
                     // lines: start at the top so overflow scrolls downward.
                     var text = inputField.textComponent;
+                    var alignmentChanged = false;
                     if (text != null)
                     {
                         var alignment = lines > 1
@@ -503,6 +509,7 @@ namespace SimpleTranslation
                         if (text.alignment != alignment)
                         {
                             text.alignment = alignment;
+                            alignmentChanged = true;
                         }
                     }
 
@@ -518,9 +525,16 @@ namespace SimpleTranslation
                         _lastLabelWidth = inputWidth;
                         RebuildInputTextLayout(inputField);
                     }
-                    else if (stretched)
+                    else if (inputPanelChanged || paddingChanged || stretched ||
+                             lineTypeChanged || alignmentChanged || scrollbarChanged)
                     {
-                        inputField.ForceLabelUpdate();
+                        // Style refreshes can move the input rect or padding for
+                        // one frame and our restore makes the text relayout. The
+                        // caret/selection mesh is separate from the text mesh and
+                        // is not rebuilt by TMP for these rect changes, so resync
+                        // it explicitly; otherwise the caret drifts off the text
+                        // over a long session.
+                        ChatUi.ResyncInputLayout(inputField);
                     }
                 }
             }

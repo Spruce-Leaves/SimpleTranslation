@@ -425,23 +425,23 @@ namespace SimpleTranslation
         /// InputWidget.Padding raced with style refreshes (the XML
         /// padding-right kept resetting it) and relaid the text every frame.
         /// </summary>
-        public static void EnsureInputPadding(InputWidget input)
+        public static bool EnsureInputPadding(InputWidget input)
         {
             if (input == null || input.Input == null)
             {
-                return;
+                return false;
             }
 
             var child = input.Input.ChildLayout;
             if (child == null)
             {
-                return;
+                return false;
             }
 
             var rect = child.GetComponent<RectTransform>();
             if (rect == null)
             {
-                return;
+                return false;
             }
 
             var min = new Vector2(_padLeft, _padBottom);
@@ -451,6 +451,39 @@ namespace SimpleTranslation
             {
                 rect.offsetMin = min;
                 rect.offsetMax = max;
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// TMP_InputField draws the caret and selection into a separate mesh built
+        /// from the text component's characterInfo. Our layout writes can move or
+        /// resize the input while the field keeps an older character layout, so
+        /// the caret/selection end up drawn away from the visible text after a
+        /// long session. Rebuild the label, force the text mesh/textInfo to update
+        /// so the upcoming LatePreRender geometry rebuild uses the fresh layout.
+        /// </summary>
+        internal static void ResyncInputLayout(TMP_InputField field)
+        {
+            if (field == null)
+            {
+                return;
+            }
+
+            try
+            {
+                field.ForceLabelUpdate();
+                var text = field.textComponent;
+                if (text != null)
+                {
+                    text.ForceMeshUpdate();
+                }
+            }
+            catch (Exception ex)
+            {
+                SimpleTranslationPlugin.DebugLog("input resync failed: " + ex.Message);
             }
         }
 
@@ -685,17 +718,20 @@ namespace SimpleTranslation
             }
 
             var text = field.text ?? string.Empty;
-            var caret = Mathf.Clamp(field.caretPosition, 0, text.Length);
+            // Work in string indices: TMP appends a zero-width marker and emoji /
+            // combining characters make the string and character index spaces
+            // differ, so raw character indices drift off the visible text.
+            var caret = Mathf.Clamp(field.selectionStringFocusPosition, 0, text.Length);
 
             // Always insert, even on an empty line: a caret that follows a
             // newline is a valid place to add another one.
             field.text = text.Insert(caret, "\n");
-            // Put the caret after the new break without forcing a reselect:
-            // ActivateInputField on an already focused field selected the whole
-            // line on the TMP build this game uses.
-            field.selectionAnchorPosition = caret + 1;
-            field.selectionFocusPosition = caret + 1;
-            field.caretPosition = caret + 1;
+            // Rebuild the text mesh before converting the string position back
+            // into a character position; otherwise TMP resolves it against the
+            // pre-insert layout and the caret lands on the wrong character.
+            ResyncInputLayout(field);
+            field.stringPosition = caret + 1;
+            ResyncInputLayout(field);
             SimpleTranslationPlugin.DebugLog("newline inserted at " + caret);
             return true;
         }
@@ -740,17 +776,18 @@ namespace SimpleTranslation
             var value = text ?? string.Empty;
             input.Text = value;
 
-            // Put the caret at the end of the replacement. TMP kept the old
-            // caret index, so translating "测试|" produced "te|st" instead of
-            // "test|".
+            // Put the caret at the end of the replacement through TMP's own
+            // string->character conversion. `stringPosition` collapses the
+            // selection and converts the string index to the character index
+            // that positions the caret; writing raw character indices left the
+            // caret on a stale index relative to the rebuilt text mesh after
+            // long sessions (and drifts on emoji / rich text).
             var field = input.Input;
             if (field != null)
             {
-                var end = value.Length;
-                field.caretPosition = end;
-                field.stringPosition = end;
-                field.selectionAnchorPosition = end;
-                field.selectionFocusPosition = end;
+                ResyncInputLayout(field);
+                field.stringPosition = value.Length;
+                ResyncInputLayout(field);
             }
 
             ResetInputScroll();

@@ -120,7 +120,7 @@ namespace SimpleTranslation
         /// is the top edge in parent anchor space and is what the callers keep
         /// constant while the height changes.
         /// </summary>
-        public static void ApplyPanel(
+        public static bool ApplyPanel(
             Widget widget,
             Vector2 anchor,
             Vector2 pivot,
@@ -131,22 +131,27 @@ namespace SimpleTranslation
             var rect = widget != null ? widget.Rect : null;
             if (rect == null)
             {
-                return;
+                return false;
             }
+
+            var changed = false;
 
             if (!Near(rect.anchorMin, anchor))
             {
                 rect.anchorMin = anchor;
+                changed = true;
             }
 
             if (!Near(rect.anchorMax, anchor))
             {
                 rect.anchorMax = anchor;
+                changed = true;
             }
 
             if (!Near(rect.pivot, pivot))
             {
                 rect.pivot = pivot;
+                changed = true;
             }
 
             // Compare both the stored size and the resolved rect (a style
@@ -161,6 +166,7 @@ namespace SimpleTranslation
             {
                 rect.sizeDelta = new Vector2(width, height);
                 WriteSizeStyle(widget, width, height);
+                changed = true;
             }
 
             var y = top - (1f - pivot.y) * height;
@@ -168,7 +174,10 @@ namespace SimpleTranslation
             if (Mathf.Abs(pos.y - y) > 0.01f)
             {
                 rect.anchoredPosition = new Vector2(pos.x, y);
+                changed = true;
             }
+
+            return changed;
         }
 
         /// <summary>Changes only the width, leaving the rest of the rect alone.</summary>
