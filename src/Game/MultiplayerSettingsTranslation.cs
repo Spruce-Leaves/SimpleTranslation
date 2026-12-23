@@ -60,6 +60,8 @@ namespace SimpleTranslation
         private static float _nextScan;
         private static float _nextSync;
         private static float _errorUntil;
+        private static readonly DoubleClickDetector RightDoubleClick =
+            new DoubleClickDetector();
 
         private static bool _translate;
         private static string _nameOriginal;
@@ -539,6 +541,82 @@ namespace SimpleTranslation
             }
         }
 
+        /// <summary>
+        /// Right double click on the button: force fresh name and description
+        /// translations for the server shown in this panel. The button switches
+        /// on so the refreshed translation becomes visible.
+        /// </summary>
+        private static void RetranslateSelected()
+        {
+            SyncText();
+            _translate = true;
+            _errorUntil = 0f;
+
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null)
+            {
+                return;
+            }
+
+            var started = false;
+
+            if (IsTranslatable(_nameOriginal))
+            {
+                if (ReadName() != _nameOriginal)
+                {
+                    WriteName(_nameOriginal);
+                }
+
+                _nameTranslation = null;
+                if (translations.Retranslate(_nameOriginal))
+                {
+                    _pendingName = _nameOriginal;
+                    started = true;
+                }
+                else if (translations.IsInFlight(_nameOriginal))
+                {
+                    _pendingName = _nameOriginal;
+                    started = true;
+                }
+            }
+
+            if (IsTranslatable(_descriptionOriginal))
+            {
+                if (!DescriptionFocused() && ReadDescription() != _descriptionOriginal)
+                {
+                    WriteDescription(_descriptionOriginal);
+                }
+
+                _descriptionTranslation = null;
+                if (translations.Retranslate(_descriptionOriginal))
+                {
+                    _pendingDescription = _descriptionOriginal;
+                    started = true;
+                }
+                else if (translations.IsInFlight(_descriptionOriginal))
+                {
+                    _pendingDescription = _descriptionOriginal;
+                    started = true;
+                }
+            }
+
+            if (started)
+            {
+                TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 6f);
+            }
+
+            SimpleTranslationPlugin.DebugLog(
+                "server settings: retranslate name='"
+                + (_nameOriginal ?? string.Empty) + "'");
+        }
+
+        private static bool IsTranslatable(string text)
+        {
+            return !string.IsNullOrWhiteSpace(text) &&
+                   !LanguageFilter.IsExcluded(text) &&
+                   !TextFilter.ShouldSkip(text);
+        }
+
         private static void Restore()
         {
             _translate = false;
@@ -720,7 +798,9 @@ namespace SimpleTranslation
 
         private static void PollClick()
         {
-            if (!Input.GetMouseButtonDown(0))
+            var left = Input.GetMouseButtonDown(0);
+            var right = Input.GetMouseButtonDown(1);
+            if (!left && !right)
             {
                 return;
             }
@@ -731,13 +811,26 @@ namespace SimpleTranslation
                 return;
             }
 
+            var mouse = Input.mousePosition;
             if (!RectTransformUtility.RectangleContainsScreenPoint(
-                    _buttonRoot, Input.mousePosition, GetCamera()))
+                    _buttonRoot, mouse, GetCamera()))
             {
+                if (right)
+                {
+                    RightDoubleClick.Reset();
+                }
+
                 return;
             }
 
-            Toggle();
+            if (left)
+            {
+                Toggle();
+            }
+            else if (RightDoubleClick.IsDouble(_buttonRoot, mouse))
+            {
+                RetranslateSelected();
+            }
         }
 
         // --------------------------------------------------------------- patch

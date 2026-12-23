@@ -54,6 +54,8 @@ namespace SimpleTranslation
         private static float _nextSync;
         private static float _nextCloseScan;
         private static float _errorUntil;
+        private static readonly DoubleClickDetector RightDoubleClick =
+            new DoubleClickDetector();
 
         private static bool _translate;
         private static string _original;
@@ -426,6 +428,58 @@ namespace SimpleTranslation
             }
         }
 
+        /// <summary>
+        /// Right double click on the button: force a fresh translation of the
+        /// craft instructions. The button switches on so the refreshed
+        /// translation becomes visible.
+        /// </summary>
+        private static void RetranslateSelected()
+        {
+            SyncText();
+
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null || !IsTranslatable(_original))
+            {
+                return;
+            }
+
+            _translate = true;
+            _errorUntil = 0f;
+
+            // Show the game's original text while the fresh request runs.
+            if (ReadText() != _original)
+            {
+                WriteText(_original);
+            }
+
+            _translation = null;
+            var started = false;
+            if (translations.Retranslate(_original))
+            {
+                _pending = _original;
+                started = true;
+            }
+            else if (translations.IsInFlight(_original))
+            {
+                _pending = _original;
+                started = true;
+            }
+
+            if (started)
+            {
+                TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, RingLineWidth);
+            }
+
+            SimpleTranslationPlugin.DebugLog("craft instructions: retranslate");
+        }
+
+        private static bool IsTranslatable(string text)
+        {
+            return !string.IsNullOrWhiteSpace(text) &&
+                   !LanguageFilter.IsExcluded(text) &&
+                   !TextFilter.ShouldSkip(text);
+        }
+
         private static void Restore()
         {
             _translate = false;
@@ -568,7 +622,9 @@ namespace SimpleTranslation
 
         private static void PollClick()
         {
-            if (!Input.GetMouseButtonDown(0))
+            var left = Input.GetMouseButtonDown(0);
+            var right = Input.GetMouseButtonDown(1);
+            if (!left && !right)
             {
                 return;
             }
@@ -579,13 +635,26 @@ namespace SimpleTranslation
                 return;
             }
 
+            var mouse = Input.mousePosition;
             if (!RectTransformUtility.RectangleContainsScreenPoint(
-                    _buttonRoot, Input.mousePosition, GetCamera()))
+                    _buttonRoot, mouse, GetCamera()))
             {
+                if (right)
+                {
+                    RightDoubleClick.Reset();
+                }
+
                 return;
             }
 
-            Toggle();
+            if (left)
+            {
+                Toggle();
+            }
+            else if (RightDoubleClick.IsDouble(_buttonRoot, mouse))
+            {
+                RetranslateSelected();
+            }
         }
 
         public static void Shutdown()

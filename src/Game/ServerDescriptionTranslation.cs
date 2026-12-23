@@ -109,6 +109,8 @@ namespace SimpleTranslation
             new Dictionary<string, string>(StringComparer.Ordinal);
         private static float _nextPrefetchScan;
         private static float _nextPrefetchEnqueue;
+        private static readonly DoubleClickDetector RightDoubleClick =
+            new DoubleClickDetector();
 
         /// <summary>Button state: false = original description, true = translation.</summary>
         private static bool _translate;
@@ -401,7 +403,6 @@ namespace SimpleTranslation
                 }
 
                 EnsureListHook();
-                PrefetchTick();
 
                 if (Time.unscaledTime >= _nextTextSync)
                 {
@@ -409,6 +410,7 @@ namespace SimpleTranslation
                     SyncText();
                 }
 
+                PrefetchTick();
                 EnsureButton();
                 UpdateButton();
                 PollClick();
@@ -836,6 +838,83 @@ namespace SimpleTranslation
             }
         }
 
+        /// <summary>
+        /// Right double click on the button: force fresh translations for the
+        /// currently selected server, name and description both. The button is
+        /// switched on so the refreshed translation becomes visible.
+        /// </summary>
+        private static void RetranslateSelected()
+        {
+            SyncText();
+            _translate = true;
+            _errorUntil = 0f;
+
+            var translations = SimpleTranslationPlugin.Translations;
+            if (translations == null)
+            {
+                return;
+            }
+
+            var started = false;
+
+            if (IsTranslatable(_original))
+            {
+                if (ReadText() != _original)
+                {
+                    SetText(_original);
+                }
+
+                _translation = null;
+                if (translations.Retranslate(_original))
+                {
+                    _pendingOriginal = _original;
+                    started = true;
+                }
+                else if (translations.IsInFlight(_original))
+                {
+                    _pendingOriginal = _original;
+                    started = true;
+                }
+            }
+
+            if (IsTranslatable(_nameOriginal))
+            {
+                // Put the row back to its original name so the new result can
+                // replace it through the normal ApplyNameToWidget matching.
+                RestoreName();
+                _nameTranslation = null;
+                TranslatedNames.Remove(_nameOriginal);
+                if (translations.Retranslate(_nameOriginal))
+                {
+                    _pendingName = _nameOriginal;
+                    started = true;
+                }
+                else if (translations.IsInFlight(_nameOriginal))
+                {
+                    _pendingName = _nameOriginal;
+                    started = true;
+                }
+            }
+
+            if (started)
+            {
+                TranslationRing.ShowSpinner(_buttonRoot, RingDiameter, 10f);
+            }
+
+            RepaintNames();
+            RepaintList();
+            SimpleTranslationPlugin.DebugLog(
+                "server description: retranslate selected name='"
+                + (_nameOriginal ?? string.Empty) + "'");
+        }
+
+        private static bool IsTranslatable(string text)
+        {
+            return !string.IsNullOrWhiteSpace(text) &&
+                   !LanguageFilter.IsExcluded(text) &&
+                   !TextFilter.ShouldSkip(text);
+        }
+
         private static void SyncName()
         {
             var name = ReadSelectedName();
@@ -1150,13 +1229,22 @@ namespace SimpleTranslation
 
         /// <summary>
         /// While translation is enabled, translate every server in the list in
-        /// the background: names first (they are short and show on every row),
-        /// then the full description text. The spinner ring is not touched here;
-        /// only a request for the currently selected server shows it.
+        /// the background (names and full descriptions). The currently selected
+        /// server comes first: the sweep waits until its name/description
+        /// requests have finished, or starts right away when nothing is
+        /// selected. Only one background request is kept in the service queue
+        /// at a time, so a selection change never waits behind a large prefetch
+        /// backlog. The spinner ring is not touched here; only a request for
+        /// the currently selected server shows it.
         /// </summary>
         private static void PrefetchTick()
         {
             if (!_translate || _dialog == null)
+            {
+                return;
+            }
+
+            if (!SelectionResolved())
             {
                 return;
             }
@@ -1167,11 +1255,28 @@ namespace SimpleTranslation
                 CollectPrefetch();
             }
 
-            if (Time.unscaledTime >= _nextPrefetchEnqueue)
+            if (Time.unscaledTime >= _nextPrefetchEnqueue &&
+                PrefetchInFlight.Count == 0)
             {
                 _nextPrefetchEnqueue = Time.unscaledTime + 0.08f;
                 DequeuePrefetch();
             }
+        }
+
+        /// <summary>
+        /// True when the selected server's name/description are no longer
+        /// waiting for a result. With no selection at all the background sweep
+        /// is allowed immediately.
+        /// </summary>
+        private static bool SelectionResolved()
+        {
+            if (string.IsNullOrEmpty(_pendingName) &&
+                string.IsNullOrEmpty(_pendingOriginal))
+            {
+                return true;
+            }
+
+            return string.IsNullOrEmpty(ReadSelectedName());
         }
 
         private static void CollectPrefetch()
@@ -2096,7 +2201,9 @@ namespace SimpleTranslation
 
         private static void PollClick()
         {
-            if (!Input.GetMouseButtonDown(0))
+            var left = Input.GetMouseButtonDown(0);
+            var right = Input.GetMouseButtonDown(1);
+            if (!left && !right)
             {
                 return;
             }
@@ -2107,13 +2214,26 @@ namespace SimpleTranslation
                 return;
             }
 
+            var mouse = Input.mousePosition;
             if (!RectTransformUtility.RectangleContainsScreenPoint(
-                    _buttonRoot, Input.mousePosition, GetCamera()))
+                    _buttonRoot, mouse, GetCamera()))
             {
+                if (right)
+                {
+                    RightDoubleClick.Reset();
+                }
+
                 return;
             }
 
-            Toggle();
+            if (left)
+            {
+                Toggle();
+            }
+            else if (RightDoubleClick.IsDouble(_buttonRoot, mouse))
+            {
+                RetranslateSelected();
+            }
         }
 
         // --------------------------------------------------------------- icon

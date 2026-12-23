@@ -91,6 +91,48 @@ namespace SimpleTranslation
             return EnqueueCore(text, target.Trim(), true);
         }
 
+        /// <summary>
+        /// Forces a fresh request for text: drops the cached translation and
+        /// queues it again. Returns false when the text is already in flight
+        /// (the running request will fill the cache) or is filtered out.
+        /// </summary>
+        public bool Retranslate(string text)
+        {
+            if (_disposed || string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
+            if (LanguageFilter.IsExcluded(text) || TextFilter.ShouldSkip(text))
+            {
+                return false;
+            }
+
+            lock (_inFlightLock)
+            {
+                if (_inFlight.Contains(text))
+                {
+                    return false;
+                }
+            }
+
+            _cache.Remove(text);
+            return EnqueueCore(text, null, false);
+        }
+
+        public bool IsInFlight(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return false;
+            }
+
+            lock (_inFlightLock)
+            {
+                return _inFlight.Contains(text);
+            }
+        }
+
         private bool EnqueueCore(string text, string target, bool reverse)
         {
             if (_disposed || string.IsNullOrWhiteSpace(text))

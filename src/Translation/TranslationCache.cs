@@ -93,6 +93,22 @@ namespace SimpleTranslation
             }
         }
 
+        public void Remove(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return;
+            }
+
+            lock (_sync)
+            {
+                if (_map.Remove(key))
+                {
+                    _order.Remove(key);
+                }
+            }
+        }
+
         private void Touch(string key)
         {
             _order.Remove(key);

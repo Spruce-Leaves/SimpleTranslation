@@ -59,6 +59,8 @@ namespace SimpleTranslation
         private static bool _modeKnown;
         private static bool _applyPending;
         private static float _applyAt;
+        private static readonly DoubleClickDetector LeftDoubleClick =
+            new DoubleClickDetector();
 
         /// <summary>Failure text for a message, or null when it is not failed.</summary>
         public static string GetError(string original)
@@ -160,6 +162,43 @@ namespace SimpleTranslation
             // Repaint now: the "x error" line must disappear when the click is
             // accepted, otherwise the row still looks failed while pending and
             // the user keeps clicking a state that ignores clicks.
+            ChatRowRegistry.ApplyOriginal(original);
+        }
+
+        /// <summary>
+        /// Left double click on a chat row: drop the cached translation for
+        /// this message and request it again. The row falls back to the
+        /// original text (or shows the pending bubble) until the new result
+        /// arrives.
+        /// </summary>
+        public static void Retranslate(string original)
+        {
+            if (string.IsNullOrEmpty(original))
+            {
+                return;
+            }
+
+            var settings = SimpleTranslationPlugin.Settings;
+            var service = SimpleTranslationPlugin.Translations;
+            if (settings == null || !settings.Enabled.Value ||
+                service == null ||
+                LanguageFilter.IsExcluded(original) || TextFilter.ShouldSkip(original))
+            {
+                return;
+            }
+
+            var state = GetState(original);
+            state.Pending = true;
+            state.PendingSince = Time.unscaledTime;
+            state.Error = null;
+
+            var queued = service.Retranslate(original);
+            SimpleTranslationPlugin.DebugLog(
+                "status overlay: retranslate '" + original + "' queued=" + queued);
+
+            // Repaint now: removing the cached translation must immediately
+            // stop showing the old text, and an existing failure line must
+            // disappear while the fresh request is pending.
             ChatRowRegistry.ApplyOriginal(original);
         }
 
@@ -282,8 +321,15 @@ namespace SimpleTranslation
                     if (left)
                     {
                         ChatTextCopy.Clear();
+                        LeftDoubleClick.Reset();
                     }
 
+                    return;
+                }
+
+                if (left && LeftDoubleClick.IsDouble(row.Original, mouse))
+                {
+                    Retranslate(row.Original);
                     return;
                 }
 
