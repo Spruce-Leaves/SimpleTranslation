@@ -24,6 +24,13 @@ namespace SimpleTranslation
             get { return "baidu"; }
         }
 
+        // The API rejects q over 6000 bytes; 1200 chars leaves room for
+        // multi-byte CJK characters.
+        public override int ChunkChars
+        {
+            get { return 1200; }
+        }
+
         public override async Task<string> TranslateAsync(
             string text,
             string sourceLanguage,

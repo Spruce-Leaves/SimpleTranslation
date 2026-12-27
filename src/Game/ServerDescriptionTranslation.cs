@@ -1232,10 +1232,11 @@ namespace SimpleTranslation
         /// the background (names and full descriptions). The currently selected
         /// server comes first: the sweep waits until its name/description
         /// requests have finished, or starts right away when nothing is
-        /// selected. Only one background request is kept in the service queue
-        /// at a time, so a selection change never waits behind a large prefetch
-        /// backlog. The spinner ring is not touched here; only a request for
-        /// the currently selected server shows it.
+        /// selected. A small number of background requests keeps the worker
+        /// pool busy without letting the queue grow without bound; they use
+        /// the service's low-priority queue so interactive work jumps ahead.
+        /// The spinner ring is not touched here; only a request for the
+        /// currently selected server shows it.
         /// </summary>
         private static void PrefetchTick()
         {
@@ -1255,12 +1256,18 @@ namespace SimpleTranslation
                 CollectPrefetch();
             }
 
-            if (Time.unscaledTime >= _nextPrefetchEnqueue &&
-                PrefetchInFlight.Count == 0)
+            if (Time.unscaledTime >= _nextPrefetchEnqueue)
             {
-                _nextPrefetchEnqueue = Time.unscaledTime + 0.08f;
+                _nextPrefetchEnqueue = Time.unscaledTime + 0.05f;
                 DequeuePrefetch();
             }
+        }
+
+        private static int PrefetchTarget()
+        {
+            var service = SimpleTranslationPlugin.Translations;
+            var concurrency = service != null ? Math.Max(1, service.Concurrency) : 4;
+            return concurrency + 2;
         }
 
         /// <summary>
@@ -1287,14 +1294,26 @@ namespace SimpleTranslation
                 return;
             }
 
+            var lobbies = new List<object>();
             foreach (var lobby in items)
             {
-                var name = GetItemName(lobby);
+                lobbies.Add(lobby);
+            }
+
+            // Names are short and show on every row: translate them before any
+            // long description so the list visibly fills in quickly.
+            for (var i = 0; i < lobbies.Count; i++)
+            {
+                var name = GetItemName(lobbies[i]);
                 if (!string.IsNullOrWhiteSpace(name))
                 {
                     QueuePrefetch(name, true);
                 }
+            }
 
+            for (var i = 0; i < lobbies.Count; i++)
+            {
+                var lobby = lobbies[i];
                 var description = BuildLobbyDescription(lobby);
                 if (!string.IsNullOrWhiteSpace(description))
                 {
@@ -1335,7 +1354,8 @@ namespace SimpleTranslation
                 return;
             }
 
-            while (PrefetchPending.Count > 0)
+            var target = PrefetchTarget();
+            while (PrefetchPending.Count > 0 && PrefetchInFlight.Count < target)
             {
                 var item = PrefetchPending[0];
                 PrefetchPending.RemoveAt(0);
@@ -1346,7 +1366,7 @@ namespace SimpleTranslation
                     continue;
                 }
 
-                if (translations.Enqueue(item.Text))
+                if (translations.EnqueueLow(item.Text))
                 {
                     PrefetchInFlight.Add(item.Text);
                     if (item.IsName)
@@ -1354,8 +1374,6 @@ namespace SimpleTranslation
                         PrefetchNameInFlight.Add(item.Text);
                     }
                 }
-
-                return;
             }
         }
 

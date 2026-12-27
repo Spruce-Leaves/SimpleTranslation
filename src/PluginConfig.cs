@@ -19,6 +19,7 @@ namespace SimpleTranslation
         public ConfigEntry<string> Provider { get; }
         public ConfigEntry<bool> BackendPicker { get; }
         public ConfigEntry<int> RequestIntervalMs { get; }
+        public ConfigEntry<int> MaxConcurrency { get; }
         public ConfigEntry<int> TimeoutSeconds { get; }
         public ConfigEntry<int> MaxRetries { get; }
         public ConfigEntry<int> CacheSize { get; }
@@ -128,7 +129,13 @@ namespace SimpleTranslation
                         "OpenAI", "Custom")));
 
             RequestIntervalMs = config.Bind("Translation", "RequestIntervalMs", 150,
-                Label("两条翻译请求之间的最小间隔（毫秒），用于避免触发接口限流。", "翻译接口", "请求间隔（毫秒）"));
+                Label("每个并发请求线程两次翻译请求之间的最小间隔（毫秒），用于避免触发接口限流。",
+                    "翻译接口", "请求间隔（毫秒）"));
+
+            MaxConcurrency = config.Bind("Translation", "MaxConcurrency", 4,
+                WithRange(
+                    "同时进行的翻译请求数（1=逐个请求；越大越快，免费接口出现 429/限流时调低到 1-2）。",
+                    "翻译接口", "同时请求数", 1, 8));
 
             TimeoutSeconds = config.Bind("Translation", "TimeoutSeconds", 12,
                 Label("单次翻译请求超时（秒）。", "翻译接口", "超时（秒）"));
@@ -404,6 +411,16 @@ namespace SimpleTranslation
             return new ConfigDescription(
                 description,
                 acceptable,
+                "gravy:section=" + section,
+                "gravy:label=" + label);
+        }
+
+        private static ConfigDescription WithRange(
+            string description, string section, string label, int min, int max)
+        {
+            return new ConfigDescription(
+                description,
+                new AcceptableValueRange<int>(min, max),
                 "gravy:section=" + section,
                 "gravy:label=" + label);
         }

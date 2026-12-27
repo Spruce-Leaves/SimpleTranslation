@@ -26,6 +26,13 @@ namespace SimpleTranslation
             get { return "openai"; }
         }
 
+        // Long texts are translated in parallel chunks: this keeps per-request
+        // latency down and lets a 12s timeout cover normal server descriptions.
+        public override int ChunkChars
+        {
+            get { return 800; }
+        }
+
         public override async Task<string> TranslateAsync(
             string text,
             string sourceLanguage,

@@ -26,6 +26,12 @@ namespace SimpleTranslation
             get { return "tencent"; }
         }
 
+        // Tencent caps Text at 2000 characters per request.
+        public override int ChunkChars
+        {
+            get { return 1500; }
+        }
+
         public override async Task<string> TranslateAsync(
             string text,
             string sourceLanguage,

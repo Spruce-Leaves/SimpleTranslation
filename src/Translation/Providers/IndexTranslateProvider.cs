@@ -42,6 +42,13 @@ namespace SimpleTranslation
             get { return "indextranslate"; }
         }
 
+        // Keep each chunk well below the model's 1024-token response cap so a
+        // long server description cannot be silently truncated.
+        public override int ChunkChars
+        {
+            get { return 800; }
+        }
+
         public override async Task<string> TranslateAsync(
             string text,
             string sourceLanguage,

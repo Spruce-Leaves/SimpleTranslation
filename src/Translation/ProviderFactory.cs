@@ -57,6 +57,11 @@ namespace SimpleTranslation
             get { return "none (" + _reason + ")"; }
         }
 
+        public int ChunkChars
+        {
+            get { return 0; }
+        }
+
         public System.Threading.Tasks.Task<string> TranslateAsync(
             string text,
             string sourceLanguage,

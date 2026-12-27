@@ -59,7 +59,8 @@ cfg 路径：`<游戏目录>/BepInEx/config/com.sp2.simpletranslation.cfg`。
 | `Translation/Provider` | `openai` | 翻译后端，见 3.2 |
 | `Translation/Proxy` | `""` | HTTP 代理（如 `http://127.0.0.1:7890`）；留空=系统代理 |
 | `Translation/BackendPicker` | `true` | GravyMenu 里后端用点击展开列表 |
-| `Translation/RequestIntervalMs` | `150` | 请求最小间隔 |
+| `Translation/RequestIntervalMs` | `150` | 每个并发请求线程两次请求之间的最小间隔 |
+| `Translation/MaxConcurrency` | `4` | 同时进行的翻译请求数（1-8；免费接口限流时调低） |
 | `Translation/TimeoutSeconds` | `12` | 单次超时 |
 | `Translation/MaxRetries` | `2` | 失败重试次数 |
 | `Translation/CacheSize` | `1000` | 原文→译文 LRU 条数 |
@@ -116,6 +117,7 @@ Model = "deepseek-chat"
 - Google 免费端点 `translate.googleapis.com` 大陆通常不可达；需代理/镜像或换后端。
 - MyMemory 匿名额度较低，填 `Email`（作为 `de` 参数）提高额度；长文本按 480 字节分段。
 - IndexTranslate 为 bilibili 免费公网接口，带固定 UA、关闭思考，高峰期可能限流。
+- **性能**：`Translation/MaxConcurrency` 控制并发请求数（默认 4）；长文本会按后端单次上限自动切块并行翻译（OpenAI/IndexTranslate 800 字符、Google/Baidu 1200、Tencent 1500；MyMemory 仍由自身按 480 字节分段，DeepL/Custom 不切块）。聊天、选中服务器、设置页和载具说明走高优先级队列；服务器列表后台预取走低优先级队列，名称优先于简介，并有独立并发上限。出现 429/超频时把 `MaxConcurrency` 调低到 1-2。
 - Custom：`Url` 支持 `{text}`/`{text_url}`/`{source}`/`{target}`；`Body` 支持 `{text}`/`{text_json}`/`{source}`/`{target}`；`ResponsePath` 为 JSON 路径，留空=响应即译文。
 
 ### 3.3 语言排除
@@ -142,7 +144,7 @@ Model = "deepseek-chat"
 
 ### 3.6 其他翻译
 
-- **服务器浏览器**：标题栏右端翻译按钮（图标 40px、环 62/10、灰/白、失败红环 + 浮窗）；开启后优先翻译当前选中服务器的名称和简介，已翻译完毕或未选中时再在后台翻译所有服务器的名称和简介；切换即显示；开关时所有行立即切换（每帧重写）；关闭回原文。右键双击按钮强制重新翻译当前选中的服务器名/简介。
+- **服务器浏览器**：标题栏右端翻译按钮（图标 40px、环 62/10、灰/白、失败红环 + 浮窗）；开启后优先翻译当前选中服务器的名称和简介，已翻译完毕或未选中时再在后台并发预取所有服务器的名称（先）和简介；切换即显示；开关时所有行立即切换（每帧重写）；关闭回原文。右键双击按钮强制重新翻译当前选中的服务器名/简介。
 - **飞行中服务器设置页**：`Server Name` 右侧按钮（相对标签右缘左移 27、下移 2），切换名称/简介译文；显示译文时不会把译文保存回 Steam Lobby；右键双击按钮强制重新翻译当前服务器名称和简介。
 - **载具说明**：`Craft Instructions` 面板「自动打开」左侧 35×35 按钮（与关闭按钮等距），点译文↔原文即时切换；右键双击按钮强制重新翻译载具说明。
 - 三个界面共用聊天栏的后端、缓存、超时与代理。

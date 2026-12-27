@@ -23,6 +23,13 @@ namespace SimpleTranslation
             get { return "google"; }
         }
 
+        // The free GET endpoint has a URL length limit; split long texts so
+        // each query stays comfortably small.
+        public override int ChunkChars
+        {
+            get { return 1200; }
+        }
+
         public override async Task<string> TranslateAsync(
             string text,
             string sourceLanguage,

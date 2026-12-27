@@ -23,6 +23,16 @@ namespace SimpleTranslation
 
         public abstract string Name { get; }
 
+        /// <summary>
+        /// Preferred maximum characters per request. 0 means the service must
+        /// not split the text (the provider handles limits itself or accepts
+        /// any length).
+        /// </summary>
+        public virtual int ChunkChars
+        {
+            get { return 0; }
+        }
+
         public abstract Task<string> TranslateAsync(
             string text,
             string sourceLanguage,
